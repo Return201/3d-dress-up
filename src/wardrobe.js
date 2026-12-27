@@ -275,12 +275,14 @@ function finishWrist(mat){
     positionVarying(s);
     s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
-      // Only the scan where the gold tape and cuff used to touch the hand.
-      float fingertip=(1.-smoothstep(.768,.786,garmentPos.y))*(1.-smoothstep(.230,.238,abs(garmentPos.x)));
+      // Remove tiny dark texture flecks on the retained thumb scan without
+      // painting over the new nail beds or the shadows between the fingers.
+      float thumb=(1.-smoothstep(.227,.238,abs(garmentPos.x)))*smoothstep(.062,.074,garmentPos.z)
+        *(1.-smoothstep(.843,.87,garmentPos.y));
       float cuff=smoothstep(.875,.909,garmentPos.y);
       vec3 swatch=mix(vec3(.657,.354,.255),vec3(.70,.418,.28),cuff);
       float dirty=max(1.-smoothstep(.20,.37,diffuseColor.r),smoothstep(1.51,2.08,diffuseColor.g/max(.01,diffuseColor.b)));
-      diffuseColor.rgb=mix(diffuseColor.rgb,swatch,max(fingertip,cuff)*max(.91,dirty));
+      diffuseColor.rgb=mix(diffuseColor.rgb,swatch,max(thumb*dirty,cuff*max(.91,dirty)));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.663,.411,.301),smoothstep(.914,.981,garmentPos.y));
     `);
   };

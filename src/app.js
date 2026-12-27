@@ -56,7 +56,8 @@ async function main(){
  let W,H,zoom=1,yaw=.065,pitch=.012,roll=0,panX=0,panY=0,unit=1,fitUnit=1;
  const R=v(),Up=v(),Eye=v();
  let dressing=true,section='outfit',spinId=0,inCloseup=false,fullFrame=0;
- let spinStart=0,spinAngle=0;
+ let spinStart=0,spinAngle=0,handView=null;
+ const handTarget=v();
  let mode='pull',kind=0,showPins=false,initial=true,timer,serial=0,detailView=null;
  let state=null,rebound=null,demo=null,anim=0,paint=false;
  const pointers=new Map(),undo=[];
@@ -78,6 +79,7 @@ async function main(){
     requestAnimationFrame(now=>{
       paint=false;
       motion.step(now);
+      if(handView)view(false);
       studio.render(camera);
     });
  }
@@ -117,13 +119,21 @@ async function main(){
    });
 
  }
- function view(){
+ function view(schedule=true){
    Eye.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
    const side=v(Math.cos(yaw),0,-Math.sin(yaw));
    const upright=Eye.clone().cross(side);
    Up.copy(upright).multiplyScalar(Math.cos(roll)).addScaledVector(side,Math.sin(roll));
    R.crossVectors(Up,Eye);
    camera.up.copy(Up);
+   if(handView){
+     const joint=asset.rig.skeleton.getBoneByName(handView.side+'_middle');
+     handTarget.setFromMatrixPosition(joint.matrixWorld).sub(centre);
+     const scale=Math.min(9,(openWidth-28)/(.275*fitUnit),(H-86)/(.252*fitUnit));
+     zoom=clamp(scale*handView.factor,1.65,13);
+     panX=handTarget.dot(R)+(W-openWidth)*.5/(fitUnit*zoom);
+     panY=handTarget.dot(Up)+.008;
+   }
    unit=fitUnit*zoom;
    const fw=W/unit,fh=H/unit;
    Object.assign(camera,{left:-fw/2,right:fw/2,top:fh/2,bottom:-fh/2});
@@ -149,7 +159,8 @@ async function main(){
    $('#legs').setAttribute('aria-pressed',inCloseup||!dressing&&zoom>1.55);
    $('#detail span').textContent=detailView?'返回原视角':'查看裂口';
    $('#legs span').textContent=dressing?'近景':zoom>1.55?'全身':'腿部近景';
-   markers();draw();
+   markers();
+   if(schedule!==false)draw();
  }
  function resize(){
     const ratio=clamp(window.devicePixelRatio||1,1.28,2);
@@ -200,7 +211,34 @@ async function main(){
  }
  function stopFraming(){
    cancelAnimationFrame(fullFrame);fullFrame=0;
+   if(handView){
+     handView=null;
+     $('#handFocus').setAttribute('aria-pressed','false');
+     $('#handFocus').textContent='手部特写';
+   }
  }
+ function restoreHandView(){
+   if(!handView)return;
+   spin(false);
+   ({framing,yaw,pitch,roll,zoom,wideZoom,panX,panY,inCloseup}=handView);
+   stopFraming();resize();
+ }
+ $('#handFocus').onclick=()=>{
+   if(handView)return restoreHandView();
+   stopFraming();spin(false);
+   handView={framing,yaw,pitch,roll,zoom,wideZoom,panX,panY,inCloseup,factor:1,side:$('#fingerSide').value};
+   yaw=handView.side==='L' ? 1.14 : -1.14;
+   framing='normal';pitch=.09;roll=0;inCloseup=false;
+   $('#handFocus').setAttribute('aria-pressed','true');
+   $('#handFocus').textContent='返回视角';
+   view();
+ };
+ $('#fingerToggle').addEventListener('click',restoreHandView);
+ $('#fingerSide').addEventListener('change',e=>{
+   if(!handView||handView.side===e.target.value)return;
+   handView.side=e.target.value;
+   spin(false);yaw=-yaw;view();
+ });
  function frameDress(){
    framing='normal';
    stopFraming();inCloseup=false;detailView=null;
@@ -291,6 +329,9 @@ async function main(){
    zoom=clamp(spec.height/(span+.046),3.6,11.2);view();
  }
  function zoomAt(next,x=W/2,y=H/2){
+   if(handView){
+     handView.factor*=clamp(next,1.65,13)/zoom;view();return;
+   }
    stopFraming();
    inCloseup=false;
    if(framing==='studio'){
@@ -516,7 +557,7 @@ async function main(){
  canvas.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault()},{passive:false});
  canvas.addEventListener('pointerdown',e=>{
    if(e.button>2)return;
-   stopFraming();
+   if(!handView||e.shiftKey||e.button===1)stopFraming();
    if(spinId)spin(false);
    stopDemo();e.preventDefault();canvas.setPointerCapture(e.pointerId);
    const {x,y}=coords(e);pointers.set(e.pointerId,{x,y});
@@ -624,7 +665,7 @@ async function main(){
  };
  const motion=motionPlayer(asset.rig,draw);
  function setPage(page){
-    stopFraming();spin(false);stopDemo();finishMotion();notice('');
+    restoreHandView();stopFraming();spin(false);stopDemo();finishMotion();notice('');
     inCloseup=false;
     const moving=page==='motion';
     dressing=page!=='hosiery';

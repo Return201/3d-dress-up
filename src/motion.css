@@ -83,3 +83,24 @@
 @media(max-width:365px) and (max-height:680px){
   #gestures img{height:48px}
 }
+.motionExtras,.fingerSelect,.fingerFoot,#fingerEditor label{
+  display:flex;align-items:center;justify-content:space-between;gap:10px
+}
+.motionExtras{margin-top:5px}
+#handFocus{border-radius:7px;background:var(--mint);color:var(--jade);height:33px;padding:0 9px}
+#handFocus[aria-pressed=true]{background:var(--jade);color:white}
+#fingerToggle,#clearFingers{color:var(--jade);height:34px;font-weight:550}
+#fingerToggle svg{width:16px;height:16px}
+#fingerToggle[aria-expanded=true] svg{transform:rotate(180deg)}
+#fingerEditor{background:var(--rail);border-radius:12px;margin:5px 0 0;padding:12px}
+.fingerSelect{margin-bottom:5px}
+.fingerSelect select{flex:1;min-width:0;height:33px;font:inherit;color:var(--jade);background:white;
+  border:1px solid #d7e1dc;border-radius:8px;cursor:pointer;padding-inline:6px}
+#fingerEditor label{min-height:34px}
+#fingerEditor input{flex:1;min-width:52px;appearance:auto;accent-color:var(--jade);height:28px;touch-action:pan-y}
+#fingerEditor output{width:36px;text-align:right;color:var(--jade);font-variant-numeric:tabular-nums}
+#fingerEditor p{margin-top:4px;font-size:12px;color:var(--muted)}
+@media(min-height:790px) and (min-width:940px){
+  #motion:has(#fingerEditor:not([hidden])) #gestures img{height:clamp(70px,calc(30vh - 182px),122px)}
+}
+@media(max-width:365px){.fingerSelect{gap:6px}#fingerEditor{padding:9px}.fingerSelect select{padding-inline:3px}}

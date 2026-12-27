@@ -59,7 +59,7 @@ export function motionPlayer(rig,draw){
   function active(){
     return !document.hidden&&!editing&&(playing||(key==='stand'&&fade<1));
   }
-  function show(){
+  function show(dt=0){
     if(!editing){
       let mix=fade;
       if(exit?.interval){
@@ -79,7 +79,7 @@ export function motionPlayer(rig,draw){
         exit.weight=exit.bridge?ease(Math.min(1,fade/.21)):1;
         if(exit.release)mix=Math.max(0,(fade-releaseStart)/(1-releaseStart));
       }
-      rig.apply(key,seconds,ease(mix),exit);
+      rig.apply(key,seconds,ease(mix),exit,dt);
       clock();
     }
     draw();
@@ -119,7 +119,7 @@ export function motionPlayer(rig,draw){
         else{seconds=clip.seconds;playing=false;update()}
       }
     }
-    show();
+    show(dt);
   }
   function beginBlend(id){
     // A second selection while the hand is still returning changes the
@@ -160,12 +160,12 @@ export function motionPlayer(rig,draw){
       seconds=label().hold;
       playing=holdOnArrival=false;
     }
-    update();show();
+    update();show(reduced.matches?null:0);
   }
   function seek(value){
     seconds=Math.min(label().seconds,Math.max(0,value));
     exit=null;fade=1;playing=holdOnArrival=false;last=0;
-    update();show();
+    update();show(null);
   }
   play.onclick=()=>{
     if(key==='stand')return choose('breath');
@@ -187,6 +187,36 @@ export function motionPlayer(rig,draw){
     rate=Number(b.dataset.rate);
     for(const other of rates)other.setAttribute('aria-pressed',String(b===other));
   };
+  const fabric=$('#clothLive'),toggle=$('#fingerToggle'),editor=$('#fingerEditor');
+  const side=$('#fingerSide'),digit=$('#fingerDigit'),clear=$('#clearFingers');
+  const sliders=[...editor.querySelectorAll('input')];
+  const edited=new Set();
+  const channel=()=>side.value+'_'+digit.value;
+  function syncJoints(){
+    const values=rig.finger(channel());
+    sliders.forEach((slider,i)=>{
+      slider.value=values[i];
+      slider.nextElementSibling.value=values[i]+'°';
+    });
+    clear.disabled=!edited.size;
+  }
+  side.onchange=digit.onchange=syncJoints;
+  for(const slider of sliders)slider.oninput=()=>{
+    const key=channel(),values=sliders.map(el=>el.valueAsNumber);
+    if(values.some(Boolean))edited.add(key);
+    else edited.delete(key);
+    rig.setFinger(key,values);
+    syncJoints();draw();
+  };
+  clear.onclick=()=>{
+    edited.clear();rig.setFinger(null);syncJoints();draw();
+  };
+  toggle.onclick=()=>{
+    editor.hidden=!editor.hidden;
+    toggle.setAttribute('aria-expanded',String(!editor.hidden));
+    if(!editor.hidden)editor.scrollIntoView({block:'nearest'});
+  };
+  fabric.onchange=()=>{rig.setPhysics(fabric.checked);draw()};
   $('#poseReset').onclick=()=>choose('stand');
   document.addEventListener('visibilitychange',()=>{last=0;if(active())draw()});
   update();
@@ -198,8 +228,8 @@ export function motionPlayer(rig,draw){
       if(editing===active)return;
       editing=active;last=historyDt=0;
       if(editing){
-        rig.apply('stand',0);
-      }else show();
+        rig.apply('stand',0,1,null,null,true);
+      }else show(null);
       update();
     },
     read:()=>({key,seconds,playing:playing&&!editing,rate,repeatOn,editing,fade})

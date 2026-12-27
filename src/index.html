@@ -139,6 +139,27 @@
         </div>
       </div>
     </div>
+    <div class="motionExtras">
+      <label class="loopOption" title="根据动作的速度和方向模拟裙摆与衣袖"><input type="checkbox" id="clothLive" checked>实时布料</label>
+      <button id="fingerToggle" aria-controls="fingerEditor" aria-expanded="false">手指微调<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+    <section id="fingerEditor" aria-label="手指微调" hidden>
+      <div class="fingerSelect">
+        <select id="fingerSide" aria-label="选择手"><option value="L">左手</option><option value="R">右手</option></select>
+        <select id="fingerDigit" aria-label="选择手指">
+          <option value="thumb">拇指</option><option value="index" selected>食指</option>
+          <option value="middle">中指</option><option value="ring">无名指</option><option value="little">小指</option>
+        </select>
+        <button id="handFocus" aria-pressed="false">手部特写</button>
+      </div>
+      <label><span>指根</span><input id="jointBase" type="range" min="-12" max="12" value="0"><output for="jointBase">0°</output></label>
+      <label><span>中段</span><input id="jointMid" type="range" min="-15" max="15" value="0"><output for="jointMid">0°</output></label>
+      <label><span>指尖</span><input id="jointTip" type="range" min="-10" max="10" value="0"><output for="jointTip">0°</output></label>
+      <div class="fingerFoot">
+        <p>向左伸展，向右弯曲<br>靠近衣物时自动限幅</p>
+        <button id="clearFingers" disabled>重置双手</button>
+      </div>
+    </section>
     <div class="wardrobeActions">
       <button id="poseReset"><svg><use href="#i-reset"/></svg>恢复站姿</button>
       <button id="outfitFromMotion"><svg><use href="#i-hanger"/></svg>继续换装</button>

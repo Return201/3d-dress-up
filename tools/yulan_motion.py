@@ -15,6 +15,8 @@ from mathutils import Vector, Quaternion, Matrix
 
 import motion_elbow as elbow_curve
 import motion_hands as fingers
+import finger_surface
+import motion_drape as drape
 import motion_phrasing as phrase
 import motion_fit as fit
 import motion_lace as lace
@@ -62,6 +64,7 @@ for side, sign in [('L', 1), ('R', -1)]:
 bone('L_turnover','L_collar',(180,1243,-14),(199,1252,-14))
 elbow_curve.build(bone,P)
 fingers.build(bone)
+drape.build(bone,P)
 BONES = list(P)
 FPS = 30
 INTERVAL = 1
@@ -90,7 +93,7 @@ def rotation(rx=0, ry=0, rz=0):
 # palm roll and lean. Each contact follows the cut of the actual waist.
 FITS = {
     'L': (149.75,1087.29,29.79,26.25,17.01,2.55,5.34),
-    'knit': (161.26,1108.52,9.09,20.36,18.33,3.39,6.33),
+    'knit': (162.01,1108.62,7.6,21.76,20.22,-.07,7.33),
     'dress': (146.2,1091.12,24.35,25.44,25.15,-.6,4.27)
 }
 LINKS = ('arm', 'forearm', 'hand', 'bend')
@@ -320,14 +323,24 @@ def weights(name, xyz, vertex_ids=None):
             profile = elbow_curve.MESHES.get(name)
             if profile:
                 for key,portion in elbow_curve.deform(profile,y):
-                    put(key,arm*portion*(1-wrist))
+                    drape.sleeve_weights(name,arm*portion*(1-wrist),key,y,ax,smooth,put)
+            elif name in drape.SLEEVES:
+                side=drape.SLEEVES[name]
+                drape.sleeve_weights(name,arm*above,side+'_arm',y,ax,smooth,put)
+                put(side+'_bend',arm*hinge)
+                drape.sleeve_weights(name,arm*(below-wrist),side+'_forearm',y,ax,smooth,put)
             else:
                 sides('arm',arm*above)
-                sides('bend',arm*(1-above-below))
+                sides('bend',arm*hinge)
                 sides('forearm',arm*(below-wrist))
             grip = arm*wrist
             if name in ('Hand_0','Hand_1','Dress_08','Dress_11'):
-                grip = fingers.paint(name,xyz,grip,smooth,put)
+                attr=bpy.data.objects['SM_'+name].data.attributes['Digit']
+                labels=np.empty(len(attr.data),np.int32)
+                attr.data.foreach_get('value',labels)
+                if vertex_ids is not None:
+                    labels=labels[vertex_ids]
+                grip = fingers.paint(name,xyz,grip,smooth,put,labels)
             sides('hand',grip)
         remaining = 1-arm
         if name=='Sweater_01':
@@ -352,8 +365,15 @@ def weights(name, xyz, vertex_ids=None):
         skirt = 1-smooth(.764,.981,y)
         put('chest',remaining*chest)
         put('spine',remaining*(1-chest)*spine)
-        put('pelvis',remaining*(1-chest)*(1-spine)*(1-skirt))
-        put('skirt',remaining*(1-chest)*(1-spine)*skirt)
+        lower=remaining*(1-chest)*(1-spine)
+        if name in drape.SKIRTS:
+            # Pelvis influence ends before the first free row, keeping the
+            # maximum at four influences even on a panel's angular seam.
+            skirt+=(1-skirt)*(1-smooth(.810,.900,y))
+            drape.skirt_weights(y,x,z,lower*skirt,put)
+        else:
+            put('skirt',lower*skirt)
+        put('pelvis',lower*(1-skirt))
     ids = np.argsort(-w,axis=1,kind='stable')[:,:4]
     top = np.take_along_axis(w,ids,axis=1)
     top /= np.sum(top,axis=1,keepdims=True)
@@ -397,6 +417,9 @@ def bind(scene, ctrl):
         key = name.split('_')[0]
         b.parent = skeleton.edit_bones[parent if parent=='L_collar' else key+parent[1:]]
     bpy.ops.object.mode_set(mode='OBJECT')
+    for key,*_ in drape.NODES:
+        if key:
+            skeleton.bones[key].hide=True
     skeleton.bones['L_turnover'].hide = True
     for key in elbow_curve.SECTIONS:
         skeleton.bones[key].hide = True
@@ -414,6 +437,8 @@ def bind(scene, ctrl):
             var.targets[0].id = ctrl
             var.targets[0].data_path = '["'+field+'"]'
         driver.expression = 'mode != 0' if name.startswith('dress') else 'mode == 0 and top == 1'
+    for index,side in enumerate(('L','R')):
+        finger_surface.rebuild(scene.objects['SM_Hand_'+str(index)],side)
     for part in sorted(ctrl.children, key=lambda ob: ob.name):
         if part.name=='SM_Sweater_04':
             fit.knit_cap(part)
@@ -479,7 +504,7 @@ def write_skins(doc):
             offset = 28+length+view.get('byteOffset',0)+a.get('byteOffset',0)
             xyz = np.frombuffer(raw,dtype='<f4',count=a['count']*3,offset=offset).reshape(-1,3)
             vertex_ids=None
-            if name in fit.HANDS or name=='SM_Sweater_04' or name.startswith(('SM_Dress_13','SM_Dress_Strap_')) or name in lace.REPAIR:
+            if name in fit.HANDS or name in ('SM_Sweater_04','SM_Hand_0','SM_Hand_1') or name.startswith(('SM_Dress_13','SM_Dress_Strap_')) or name in lace.REPAIR:
                 xyz,vertex_ids=fit.web_surface(bpy.data.objects[name],doc,buf)
             ids,f = weights(name[3:],xyz,vertex_ids)
             doc['meshes'][name] = [len(buf),len(xyz)]
@@ -495,7 +520,7 @@ def rounded(v):
 def animate(scene, obj):
     scene.render.fps = FPS
     scene.render.fps_base = 1
-    doc={'fps':FPS,'interval':INTERVAL,'bones':[], 'clips':{}, 'meshes':{},'surfaces':{}}
+    doc={'fps':FPS,'interval':INTERVAL,'bones':[], 'clips':{}, 'meshes':{},'surfaces':{},'drape':drape.SPEC}
     for j in BONES:
         doc['bones'].append([j,PARENT[j],rounded(P[j])])
     ad = obj.animation_data_create()
@@ -511,6 +536,7 @@ def animate(scene, obj):
         clip = {'label':title,'seconds':seconds,'hold':hold,'loop':loop,'tracks':{}}
         doc['clips'][key] = clip
         samples = [pose(key,i*INTERVAL/FPS) for i in range(count+1)]
+        drape.bake(samples,P,PARENT,FPS/INTERVAL)
         action = bpy.data.actions.new('AN_Yulan_'+key+' · '+title)
         action.use_fake_user = True
         moving = []

@@ -40,8 +40,14 @@ try{
  const gltf=JSON.parse(binary.subarray(20,20+binary.readUInt32LE(12)));
  const base=gltf.nodes.filter(n=>n.mesh!==undefined&&!n.name.startsWith('SM_Stocking_'));
  assert.equal(base.length,25);
- const tris=base.flatMap(n=>gltf.meshes[n.mesh].primitives)
-   .reduce((sum,p)=>sum+gltf.accessors[p.indices].count/3,0);
+ // Reconstructed fingers are exported in the motion package. Compare
+ // the rendered count with the exported indices of each active surface.
+ const {surfaces}=JSON.parse(await readFile('assets/motion.json','utf8'));
+ assert.deepEqual(base.filter(n=>surfaces[n.name]).map(n=>n.name).sort(),['SM_Hand_0','SM_Hand_1']);
+ const tris=base.reduce((sum,n)=>{
+   if(surfaces[n.name])return sum+surfaces[n.name][2]/3;
+   return sum+gltf.meshes[n.mesh].primitives.reduce((n,p)=>n+gltf.accessors[p.indices].count/3,0);
+ },0);
  function attribute(id,size){
    const a=gltf.accessors[id],view=gltf.bufferViews[a.bufferView];
    const Type={5123:Uint16Array,5125:Uint32Array,5126:Float32Array}[a.componentType];

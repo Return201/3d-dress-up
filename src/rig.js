@@ -1,6 +1,8 @@
 import * as T from 'three';
 import definition from '../assets/motion.json';
 import skin from '../assets/yulan.rig';
+import {createDrape} from './garment-physics.js';
+import {createFingers} from './fingers.js';
 
 export const clips=definition.clips;
 const stride=definition.fps/definition.interval;
@@ -63,6 +65,7 @@ export async function bindCharacter(scene,models){
           part.material=models[0].getObjectByName(hand).material.clone();
         }
         if(/^SM_Dress_(09|10|14|17)$/.test(part.name))part.material=lace.clone();
+        if(/^SM_(Hand_[01]|Dress_(08|11))$/.test(part.name))part.material.vertexColors=!!color;
         geo=new T.BufferGeometry();
         let at=base;
         for(const [key,size] of [['position',3],['normal',3],['uv',2],['color',color?3:0]]){
@@ -104,6 +107,11 @@ export async function bindCharacter(scene,models){
   const skull=index('head'),hips=['R_thigh','L_thigh'].map(index);
   const legs=hips.map(()=>new T.Matrix4());
   const restLocal=list.map(b=>b.position.clone());
+  const fingers=createFingers(bones),cloth=createDrape(definition.drape);
+  const controls=cloth.particles.filter(p=>p.key).map(p=>({
+    particle:p,bone:bones[p.key],bind:restLocal[index(p.key)]
+  }));
+  let dynamics=true,softness=1;
   const snapshot=()=>list.map(()=>({p:vec(),q:quat()}));
   const old=snapshot();
   let history=snapshot(),previousFrame=snapshot();
@@ -121,10 +129,11 @@ export async function bindCharacter(scene,models){
   let fit=0,current='stand',elapsed=0,blend=1,outgoing=null;
   function setOutfit(outfit){
     const next=outfit.dress?2:outfit.top[0];
+    softness=outfit.dress?(outfit.dress[0]?1.36:1.21):(outfit.bottom[0]?1.11:1);
     if(next===fit)return;
     fit=next;
     if(!atRest){
-      apply(current,elapsed,blend,outgoing);
+      apply(current,elapsed,blend,outgoing,0);
       // A fit change is instantaneous and must never be extrapolated as motion.
       remember();
     }
@@ -141,7 +150,7 @@ export async function bindCharacter(scene,models){
   function save(dest){
     list.forEach((bone,i)=>{
       dest[i].p.copy(bone.position);
-      dest[i].q.copy(bone.quaternion);
+      dest[i].q.copy(fingers.base(bone));
     });
   }
   // Keep two samples of an interrupted blend. Their difference gives its
@@ -151,10 +160,11 @@ export async function bindCharacter(scene,models){
     [history,previousFrame]=[previousFrame,history];
     save(old);
   }
-  function apply(name,time,amount=1,exit=null){
+  function apply(name,time,amount=1,exit=null,dt=null,editing=false){
     current=name;elapsed=time;blend=amount;outgoing=exit;
     const track=tracks[name]?.[fit],previous=exit&&tracks[exit.key]?.[fit];
-    atRest=!track&&amount===1;
+    const neutral=!track&&amount===1;
+    atRest=neutral&&(editing||!fingers.changed());
     const frame=Math.max(0,Math.min(time,clips[name]?.seconds||0))*stride;
     list.forEach((bone,k)=>{
       sample(bone,track,k,frame);
@@ -173,6 +183,18 @@ export async function bindCharacter(scene,models){
       }
     });
     bones.root.updateMatrixWorld(true);
+    fingers.apply(!editing);
+    if(neutral||!dynamics)cloth.clear();
+    else if(dt!==0)cloth.advance(bones,dt,softness);
+    // These are leaf controls. The solver reads only animated anchors, so
+    // the saved displacement and the live one are never applied together.
+    if(!neutral&&(!dynamics||dt!==null)){
+      const gain=!dynamics?0:track?1:1-amount;
+      for(const {bone,bind,particle} of controls){
+        bone.position.copy(bind).addScaledVector(particle.delta,gain);
+        bone.updateMatrixWorld(true);
+      }
+    }
     for(const obj of rigid){
       obj.matrixAutoUpdate=false;
       obj.matrix.multiplyMatrices(bones.head.matrixWorld,skeleton.boneInverses[skull]);
@@ -180,7 +202,16 @@ export async function bindCharacter(scene,models){
     }
     hips.forEach((j,i)=>legs[i].multiplyMatrices(list[j].matrixWorld,skeleton.boneInverses[j]));
   }
-  return {apply,capture,remember,legs,skeleton,setOutfit};
+  function setPhysics(value){
+    dynamics=value;
+    apply(current,elapsed,blend,outgoing);
+    remember();
+  }
+  function setFinger(name,values){
+    fingers.set(name,values);
+    apply(current,elapsed,blend,outgoing,0);
+  }
+  return {apply,capture,remember,legs,skeleton,setOutfit,setPhysics,setFinger,finger:fingers.get};
 }
 
 // The interaction mesh has changing topology. Apply the same thigh binding

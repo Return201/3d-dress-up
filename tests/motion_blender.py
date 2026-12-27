@@ -18,10 +18,24 @@ data = loads((root/'assets'/'motion.json').read_text(encoding='utf8'))
 bones = data['bones']
 assert rig.name == 'ARM_Yulan'
 sections = {f'{cut}_arc_{k}' for cut in ('L','knit','dress') for k in range(11)}
-digits = {f'{side}_{k}' for side in ('L','R') for k in ('thumb','index','middle','ring','little')}
-assert len(bones) == sum(b.use_deform for b in rig.data.bones) == 25+len(sections)+len(digits)+1
-assert sections | digits | {'L_turnover'} <= {j for j,parent,p in bones}
-assert all(rig.data.bones[b].hide for b in sections)
+digits = {f'{side}_{k}{suffix}' for side in ('L','R') for suffix in ('','_mid','_tip')
+          for k in ('thumb','index','middle','ring','little')}
+drape = {j for j,*_ in data['drape']['nodes'] if j}
+assert len(drape) == 68 and len(digits)==30
+for name in digits:
+    if name.endswith(('_mid','_tip')):
+        b=rig.data.bones[name]
+        assert (b.head_local-b.parent.tail_local).length<1.e-6
+for clip in data['clips'].values():
+    assert all(j+'.q' in clip['tracks'] for j in digits)
+    for name in drape:
+        channel=clip['tracks'][name+'.p']
+        assert channel[:3]==channel[-3:]==[0.,0.,0.]
+        bound=.00501 if name.startswith('sleeve_') else .03201
+        assert 1.e-7<max(map(abs,channel))<bound
+assert len(bones) == sum(b.use_deform for b in rig.data.bones) == 25+len(sections)+len(digits)+1+len(drape)
+assert sections | digits | drape | {'L_turnover'} <= {j for j,parent,p in bones}
+assert all(rig.data.bones[b].hide for b in sections | drape)
 guides = {b.name for b in rig.data.bones if not b.use_deform}
 assert guides == {f'{k}_{part}' for k in ('dress','knit') for part in ('arm','forearm','hand','bend')}
 assert all(rig.data.bones[k].hide for k in guides)
@@ -37,6 +51,12 @@ vertex_count = 0
 for part in ctrl.children:
     deform, = [m for m in part.modifiers if m.type == 'ARMATURE']
     assert deform.object == rig and deform.show_viewport and deform.show_render
+    if part.name in ('SM_Hand_0','SM_Hand_1','SM_Dress_11','SM_Dress_08'):
+        skin=part.data.color_attributes.active_color
+        assert skin.name=='DigitTone' and skin.domain=='CORNER'
+        assert {v.value for v in part.data.attributes['Digit'].data}=={0,2,3,4,5}
+        side='L' if part.name in ('SM_Hand_0','SM_Dress_11') else 'R'
+        assert {j for j in digits if j.startswith(side+'_')} <= set(part.vertex_groups.keys())
     ids = {g.index for g in part.vertex_groups if g.name in names}
     assert ids
     for v in part.data.vertices:
@@ -121,20 +141,20 @@ def rim(name):
             for v in scene.objects['SM_'+name].data.vertices if abs(v.co.z-1.188)<.000001}
 
 
-def check_elbow(name):
+def check_patch(name,low,high):
     # Select in rest space so the same patch is checked throughout the bend.
     source = scene.objects['SM_'+name].data
     mesh = geometry(name)
     mesh.calc_loop_triangles()
     height = [v.co.z for v in source.vertices]
     faces = [tri.vertices[:] for tri in mesh.loop_triangles
-             if max(height[j] for j in tri.vertices) > .955
-             and min(height[j] for j in tri.vertices) < 1.275]
+             if max(height[j] for j in tri.vertices) > low
+             and min(height[j] for j in tri.vertices) < high]
     assert faces, name
     tree = BVHTree.FromPolygons([v.co for v in mesh.vertices], faces, all_triangles=True)
     for a,b in tree.overlap(tree):
         if a < b and set(faces[a]).isdisjoint(faces[b]):
-            raise AssertionError((name,scene.frame_current,'elbow self-intersection',a,b))
+            raise AssertionError((name,scene.frame_current,'self-intersection',low,high,a,b))
 
 
 # Test the actual driven arm, including both clothing changes while held
@@ -153,7 +173,10 @@ for mode,top,skirt,fit in [(0,0,0,'L'),(0,1,1,'knit'),(1,0,0,'dress'),(2,0,0,'dr
     for i in (0,9,18,26,34,43,49,54,66,75,79,88,101,115,125,132):
         sample(hip,i,start+i,fit)
         if i in (26,34,54,101):
-            check_elbow('Dress_11' if mode else 'Sweater_04' if top else 'Sleeve_0')
+            check_patch('Dress_11' if mode else 'Sweater_04' if top else 'Sleeve_0',.955,1.275)
+        if i in (0,26,34,54,101) and not top:
+            for name in hands:
+                check_patch(name,.7,.87)
         if mode:
             joined = rim('Dress_13')
             assert len(joined)>180 and joined==rim('Dress_11')|rim('Dress_08'), (i,'arm seam')
@@ -167,7 +190,7 @@ for mode,top,skirt,fit in [(0,0,0,'L'),(0,1,1,'knit'),(1,0,0,'dress'),(2,0,0,'dr
             shoulder = rig.pose.bones['L_arm']
             assert .15 < shoulder.head.z-arm.head.z < .235, (fit, 'elbow lift',arm.head)
             assert arm.head.x-shoulder.head.x > .095
-            assert all(rig.pose.bones[k].rotation_quaternion.angle>.001 for k in digits if k.startswith('L_'))
+            assert all(rig.pose.bones[k].rotation_quaternion.angle>.0001 for k in digits if k.startswith('L_'))
             hand = geometry(hands[0])
             # Only the original hand, not the lofted forearm, may establish contact.
             fingers = [v.co.copy() for v in hand.vertices if 1.003<v.co.z<1.108]

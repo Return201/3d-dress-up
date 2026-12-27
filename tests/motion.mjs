@@ -77,6 +77,43 @@ try{
   });
   assert(continuity.jump<.04&&continuity.kink<.003&&continuity.drift<1e-6,JSON.stringify(continuity));
   console.log('PASS five continuous gestures, subframe interpolation and closed loops',continuity);
+  const drape=await p.evaluate(()=>{
+    const {rig}=qa.asset;
+    const nodes=rig.skeleton.bones.filter(b=>/^(drape|sleeve)_/.test(b.name));
+    const rest=nodes.map(b=>b.position.clone());
+    const displacement=()=>nodes.map((b,i)=>b.position.distanceTo(rest[i]));
+    const peak=rate=>{
+      rig.apply('stand',0);
+      rig.apply('hip',0);
+      let hem=0,sleeve=0;
+      for(let i=1;i<=264;i++){
+        rig.apply('hip',i/60,1,null,1/(60*rate));
+        const values=displacement();
+        hem=Math.max(hem,...values.slice(0,64));
+        sleeve=Math.max(sleeve,...values.slice(64));
+      }
+      return {hem,sleeve};
+    };
+    const slow=peak(1),fast=peak(1.5);
+    rig.apply('shift',1.3);
+    const cached=displacement();
+    rig.apply('shift',1.3,1,null,0);
+    const paused=displacement();
+    document.querySelector('#clothLive').click();
+    const off=peak(1);
+    document.querySelector('#clothLive').click();
+    rig.apply('shift',1.3);
+    const seek=displacement();
+    rig.apply('stand',0);
+    return {count:nodes.length,slow,fast,cached,paused,off,seek};
+  });
+  assert.equal(drape.count,68);
+  assert(drape.slow.hem>.001&&drape.fast.hem>drape.slow.hem*1.08&&drape.fast.hem<.03201);
+  assert(drape.slow.sleeve>.0001&&drape.fast.sleeve<.00501);
+  assert.deepEqual(drape.off,{hem:0,sleeve:0});
+  assert(Math.max(...drape.cached)>.0001&&distance(drape.cached,drape.paused)<1e-7);
+  assert.deepEqual(drape.cached,drape.seek);
+  console.log('PASS live skirt and sleeve response, speed, disable, pause and seek',drape.slow,drape.fast);
   // Drive the public action buttons on a fixed clock. Interrupt the lift,
   // interrupt the return twice and change gestures during a looping release.
   const acceleration=await p.evaluate(()=>{
@@ -114,6 +151,40 @@ try{
   assert.equal((await motion()).key,'stand');
   await click('#motionJump');
   await wait(()=>qa.read().zoom===1);
+  await click('#fingerToggle');
+  await click('#handFocus');
+  await wait(()=>qa.read().zoom>2);
+  const hands=await p.evaluate(()=>{
+    const {rig}=qa.asset;
+    const side=document.querySelector('#fingerSide'),digit=document.querySelector('#fingerDigit');
+    const joints=rig.skeleton.bones.filter(b=>/^[LR]_(thumb|index|middle|ring|little)(_|$)/.test(b.name));
+    const base=joints.map(b=>b.quaternion.clone());
+    const delta=()=>joints.map((b,i)=>base[i].angleTo(b.quaternion));
+    for(const hand of ['L','R']){
+      side.value=hand;
+      side.dispatchEvent(new Event('change'));
+      for(const option of digit.options){
+        digit.value=option.value;
+        digit.dispatchEvent(new Event('change'));
+        for(const [id,deg] of [['Base',-7],['Mid',-8],['Tip',-6]]){
+          const slider=document.querySelector('#joint'+id);
+          slider.value=String(deg);
+          slider.dispatchEvent(new Event('input'));
+        }
+      }
+    }
+    const offsets=delta(),left=rig.finger('L_index'),yaw=qa.read().yaw;
+    document.querySelector('#clearFingers').click();
+    return {offsets,left,yaw,reset:delta()};
+  });
+  assert.equal(hands.offsets.length,30);
+  assert(Math.min(...hands.offsets)>.1&&Math.max(...hands.reset)<1e-6);
+  assert.deepEqual(hands.left,[-7,-8,-6]);
+  assert(hands.yaw<0);
+  await click('#handFocus');
+  await click('#fingerToggle');
+  await wait(()=>qa.read().zoom===1);
+  console.log('PASS ten independent fingers, 30 joint offsets, reset and close-up camera');
   assert.equal(await p.locator('#gestures img').count(),6);
   await wait(()=>[...document.querySelectorAll('#gestures img')].every(i=>i.naturalWidth>0));
   await frame();

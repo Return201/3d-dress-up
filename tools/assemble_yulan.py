@@ -586,6 +586,8 @@ instructions.write("""选择 CTRL_玉兰换装 → 物体属性 → 自定义属
 06  空格播放五段站姿动作。时间轴有分段标记，第 1 帧为原始站姿。
 07  回到第 1 帧，选中 ARM_Yulan，在动作编辑器中选择单段 AN_Yulan 动作或「玉兰 · 动作预览」。
 08  服装显隐由驱动器管理。五段动作保留双脚着地，适用于当前分件模型。
+09  每指有三节骨骼，例如 L_index、L_index_mid、L_index_tip 分别控制左手食指的三个关节。
+10  裙摆与衣袖的物理结果已烘焙进动作，打开即可播放。网页播放时会按动作速度和切换过程实时求解。
 """)
 instructions.cursor_set(0)
 instructions.use_fake_user = True
