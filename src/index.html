@@ -22,6 +22,7 @@
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="m8.5 5-5 5 5 5M4 10h10a6 6 0 0 1 0 12" transform="translate(0 -1)"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2"/><path d="M2 12h4m12 0h4M12 2v4m0 12v4"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-motion" viewBox="0 0 24 24"><circle cx="13.7" cy="4.1" r="2.15"/><path d="M3 10.5 8.6 8l4 1.2L18 8l3-4.5M12.6 9.2l-2.2 5.4 5.4 2.2 1.4 5M10.4 14.6l-2 4L3 21"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4 20 12 7 20Z" fill="currentColor"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
@@ -105,6 +106,7 @@
  <aside id="controls" aria-label="试衣间">
   <div class="workspace">
    <h2 id="panelTitle">服装搭配</h2>
+   <button id="motionJump" aria-pressed="false" aria-controls="motion"><svg><use href="#i-motion"/></svg><span>人物动作</span></button>
    <button id="materialJump" hidden><svg><use href="#i-grab"/></svg><span>交互模式</span></button>
    <button id="panelToggle" title="收起面板" aria-label="收起面板" aria-controls="controls" aria-expanded="true"><svg><use href="#i-close"/></svg></button>
   </div>
@@ -116,6 +118,32 @@
     <button data-page="hosiery" aria-pressed="false" aria-controls="hosiery"><svg><use href="#i-silk"/></svg>丝袜</button>
     <button data-slot="shoes" aria-pressed="false" aria-controls="wardrobe"><svg><use href="#i-shoes"/></svg>鞋履</button>
   </div>
+  <section id="motion" hidden aria-label="动作选择与播放">
+    <div id="gestures" role="group" aria-label="选择动作"></div>
+    <div class="transport">
+      <div class="heading">
+        <h2 id="clipName">自然站立</h2>
+        <output id="clipTime" for="scrub"></output>
+      </div>
+      <div class="positionBar">
+        <button id="playClip" aria-label="播放动作"><svg><use href="#i-play"/></svg></button>
+        <input type="range" id="scrub" min="0" max="1" step=".01" value="0" aria-label="动作进度">
+        <button id="holdClip" title="跳至动作的展示姿势">定格</button>
+      </div>
+      <div class="settings">
+        <label class="loopOption"><input type="checkbox" id="repeatClip">循环播放</label>
+        <div role="group" aria-label="播放速度" id="speeds">
+          <button data-rate="0.5" aria-pressed="false">0.5×</button>
+          <button data-rate="1" aria-pressed="true">1×</button>
+          <button data-rate="1.5" aria-pressed="false">1.5×</button>
+        </div>
+      </div>
+    </div>
+    <div class="wardrobeActions">
+      <button id="poseReset"><svg><use href="#i-reset"/></svg>恢复站姿</button>
+      <button id="outfitFromMotion"><svg><use href="#i-hanger"/></svg>继续换装</button>
+    </div>
+  </section>
   <div id="wardrobe">
    <div id="rack" role="group" aria-label="可选服装"></div>
    <div id="shoeInfo" hidden>

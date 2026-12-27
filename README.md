@@ -1,12 +1,29 @@
 # 玉兰 · 三维试衣间
 
-**在 Blender 里换装和棚拍，只需打开 [outputs/Yulan.blend](outputs/Yulan.blend)。** 该文件内嵌人物、服饰、45 张贴图和摄影棚，可单独复制使用。
+**在 Blender 里换装、播放动作和棚拍，只需打开 [outputs/Yulan.blend](outputs/Yulan.blend)。** 该文件内嵌人物、服饰、骨架、五段动作、45 张贴图和摄影棚，可单独复制使用。
 
 日常使用只需 [离线网页](outputs/index.html) 或 [Blender 主工程](outputs/Yulan.blend)。`outputs` 中的其余四个 `.blend` 文件用于重建主工程，`Dress-03.glb` 供独立导入和服装校验。文中提到的 PNG 预览和对比图是可选输出，默认不附带。
 
-用 Chrome 或 Edge 打开 `outputs/index.html`。这个单文件已内嵌角色、摄影棚、贴图、Three.js 和布料缓存，支持断网运行。手机可通过静态站点访问同一个页面。需要浏览器启用 WebGL 2。
+用 Chrome 或 Edge 打开 `outputs/index.html`。这个单文件已内嵌角色、摄影棚、贴图、Three.js 和布料缓存，支持断网运行。手机可通过静态站点访问同一个页面。需要浏览器支持 WebGL 2 和 DecompressionStream。
 
 载入时会显示轻摆的衣架和玉兰花。人物与摄影棚的第一帧画好后，载入画面在 380 毫秒内淡出，试衣间面板随后可操作。系统开启“减少动态效果”时，页面使用静态提示并直接进入试衣间。
+
+## 人物动作
+
+在换装面板顶部点 **人物动作**。默认静止，首次打开动作面板时会从半身退到全身，方便看清抬手和重心变化。选择卡片即可播放。
+
+| 动作 | 时长 | 网页默认行为 | Blender 起始帧 |
+| --- | --- | --- | --- |
+| 自然呼吸 | 4.8 秒 | 胸廓和肩颈轻微起伏，循环 | 1 |
+| 左右转头 | 6.4 秒 | 向两侧转头后回正，循环 | 145 |
+| 单手叉腰 | 4.4 秒 | 抬手，在 1.8 秒处停住 | 337 |
+| 侧身回眸 | 5.2 秒 | 躯干先转，头部回望，在 2 秒处停住 | 469 |
+| 重心转移 | 6 秒 | 左右换重心，双脚着地，循环 | 625 |
+
+- 暂停会保留当前画面。拖动进度条可选任意时刻。「定格」直接跳到示范姿势，按播放继续完成动作。可选 0.5、1 或 1.5 倍速。勾选「循环播放」可连续演示整段动作。
+- 点「返回换装」或直接选服装分类，当前动作和进度会保留。选择「自然站立」可复位。开启系统的减少动态效果后，叉腰和回眸直接显示定格姿势。
+- 进入「丝袜」时会暂时回到站姿，方便拖动和定位。离开后恢复原来的播放或暂停状态，保留材质及已有裂口。
+- Blender 在第 1 帧按空格可以连续预览五段动作，时间轴长 804 帧，帧率为 30 fps。切换单段时先回第 1 帧，在大纲中选中 `ARM_Yulan`，在动作编辑器里选择 `AN_Yulan_` 开头的动作。恢复完整预览时选择「玉兰 · 动作预览」。
 
 ## Blender 单文件换装
 
@@ -28,14 +45,22 @@
 | 04 连衣裙 | 两款裙子引用同一组 14 个蕾丝裙身部件，分别使用短衬和长衬。月蓝配色由材质控制，黑色肩带、包边与腰带保留原色。 |
 | 05 鞋履、06 丝袜 | 三双鞋可搭配任一套衣服。脱鞋时双脚平放。换上红底鞋时，足弓、脚背、后跟和包脚袜面一起切换到抬跟姿态。腿部袜面各保留 10 个原有形态键，新增「平放脚踝」形态键，选择「只穿丝袜」或穿上红底鞋时自动衔接脚部袜面。 |
 | 07 摄影棚 | 共用一座摄影棚、三台相机、四个面光源。 |
+| 08 人物动作 | 25 根变形骨骼和 8 根隐藏的手臂辅助骨骼。骨架跟随换装控制器，67 个部件保留各自的显隐和绑定。 |
 
-当前为固定姿态的分件角色，衣物遮住的部位没有完整连续的人体网格，也没有动作骨架。新增衣物时应以这一个角色为基准贴合，按部位加入集合，检查领口、袖口、腰部和裙下遮挡。若要支持自由摆姿或走动，需要先补全身体、绑定骨架并为服装制作蒙皮。
+五段动作每秒采样 30 次，网页在相邻姿势之间进行三次插值，双脚保持着地。切出叉腰时，手沿放下手臂的轨迹离开腰部，再衔接下一段动作。暂停会保留过渡中的姿势。
 
-原工程继续作为重建来源，`tools/bake.py` 在布料采样时生成 `work/ClothLab.blend`。主文件和网页均使用 `assets/footwear.glb`，分别打包，不会自动同步。仅验证现有主文件可运行第二条命令。第一条命令会从四个来源工程、鞋履模型及 `assets/closet-previews.json` 重建并覆盖 `outputs/Yulan.blend`，手工改动请先另存。
+叉腰按绣花上装、针织上装和束腰连衣裙分别计算手腕位置。切换服装时，Blender 和网页都会选用匹配的手臂姿势。两条连衣裙共用修补后的肩臂、腋下、腰侧和裙褶。大幅度自行抬臂或扭身时，肩缝和袖肘仍可能露出接缝或穿插。衣物随骨骼变形，没有实时全身布料碰撞。新增衣物时应按站姿贴合、配置顶点权重，再逐段检查领口、袖口、腰部和裙下遮挡。
+
+原工程继续作为重建来源，`tools/bake.py` 在布料采样时生成 `work/ClothLab.blend`。仅检查现有 Blender 主文件和动作时，运行下方两个 `tests/` 脚本即可。**第一条命令会覆盖主工程和网页动作数据**，手工改动请先另存。重建时需要四个来源工程、鞋履模型、网页的 `form.glb`、`knit.glb`、`dress.glb` 和 `assets/closet-previews.json`。骨骼权重按导出顶点顺序保存。重新导出上述人物或衣物几何后，先重新装配主工程，再打包网页。
 
 ```sh
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/assemble_yulan.py
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/yulan_master.py
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tests/motion_blender.py
+npm run build
+node tools/pose_previews.mjs
+npm run build
+npm run test:motion
 ```
 
 仓库已附鞋履模型。仅重新生成该模型时，`tools/footwear.py` 需要 `outputs/Weave.blend` 和相邻项目的 `../2026123101_jianmo/clayModel.glb`。脚本截取双脚，按玉兰的脚踝位置贴合，生成包脚袜面和独立建模的红底鞋。可用以下命令指定原始模型路径。
@@ -91,7 +116,7 @@ node tests/room.mjs
 - `tools/portrait.py` 对眼睑进行局部曲面拟合，重新投射正面可见的眼部纹理，并修复耳边和面颊上的残色。眼部沿用原角色的虹膜和睫毛贴图。
 - 同一脚本中的 `close_lips` 局部调整上下唇接触处的深度，使凹线与原有唇色贴图对齐。面部贴图、UV 和肤色保持原样。
 
-从原始的 `assets/Yulan.base.blend` 重建时，`tools/model.py` 会自动执行上述处理。随后运行 `tools/studio.py` 和 `npm run build` 可分别更新棚拍工程和网页。执行 `node tests/portrait.mjs` 可以离线检查双眼曲面、耳饰、换装和移动端贴图尺寸。需要生成修复前后对比图时，将环境变量 `HEAD_BASELINE` 设为旧版网页路径再运行此测试。指定 `HAIR_BASELINE` 可单独重拍发型对比图，指定 `LIP_BASELINE` 可重拍唇部对比图。
+从原始的 `assets/Yulan.base.blend` 重建时，`tools/model.py` 会自动执行上述处理。随后依次运行 `tools/studio.py`、`tools/assemble_yulan.py` 和 `npm run build`，更新摄影棚、骨骼权重和网页。执行 `node tests/portrait.mjs` 可以离线检查双眼曲面、耳饰、换装和移动端贴图尺寸。需要生成修复前后对比图时，将环境变量 `HEAD_BASELINE` 设为旧版网页路径再运行此测试。指定 `HAIR_BASELINE` 可单独重拍发型对比图，指定 `LIP_BASELINE` 可重拍唇部对比图。
 
 ## 服装搭配
 
@@ -185,6 +210,10 @@ node tests/room.mjs
 | --- | --- |
 | outputs/Yulan.blend、outputs/Yulan-Looks.png | 单文件换装与棚拍主工程、四套造型渲染对照 |
 | tools/assemble_yulan.py、tests/yulan_master.py | 合并人物、服饰、棚景并检查资产、搭配显隐和肩颈覆盖 |
+| tools/yulan_motion.py、tools/motion_fit.py、tools/motion_lace.py | 生成骨架、权重、动作，修补连衣裙肩臂和裙侧 |
+| assets/motion.json、assets/yulan.rig、assets/pose-previews.json | 骨骼和动作采样、压缩权重及补面、六张动作卡片缩略图 |
+| src/rig.js、src/motion.js、src/motion.css | 网页骨骼变形、播放控制和界面 |
+| tests/motion_blender.py、tests/motion.mjs | 逐部件验证权重，比对两端关键帧，检查离线播放、换装、暂停和触控 |
 | outputs/index.html | 可直接打开的离线网页 |
 | outputs/Studio.blend | 打包了角色贴图的可编辑摄影棚，含三台相机和四个面光源 |
 | outputs/Blender-Portrait.png、outputs/Blender-BehindTheScenes.png | Cycles 半身与棚景渲染图 |
@@ -234,7 +263,7 @@ node tests/room.mjs
 
 在 Blender 里选择 `SM_Stocking_0` 或 `SM_Stocking_1`，到物体数据属性的形态键面板。分别调节 `Pull_01` 至 `Pull_06`、`Split`、`Opening` 或 `Ladder` 的值，完成后归零。Blender 的示例裂口位置固定。网页根据实际点击位置定位裂口，GLSL 负责透光和织纹，外观与 Blender 预览略有差异。
 
-网页采用 Blender 离线布料采样与实时局部变形。每条腿单独沿截面贴合，袜面向上伸入裙内，向下延伸到鞋内。交互范围为可见的裙摆下方至脚踝。裙内腰部、脚背和鞋子没有独立拉裂操作。角色姿态固定。网页端将袜面纵向细分为 432 段，沿经线分离顶点，根据局部周长、拖动方向和距离计算裂口，并用弹簧阻尼近似回缩。脱散带使用与裂口两边相连的曲面，纵丝和短横丝由着色器按布料坐标绘制，跨越开口的横丝束和断端使用独立几何。毛孔由贴合腿部的程序纹理生成。织法、配色和厚度效果在网页端生成，Blender 保留基础角色和六区布样。
+网页采用 Blender 离线布料采样与实时局部变形。每条腿单独沿截面贴合，袜面向上伸入裙内，向下延伸到鞋内。交互范围为可见的裙摆下方至脚踝。裙内腰部、脚背和鞋子没有独立拉裂操作。互动期间角色保持站姿。网页端将袜面纵向细分为 432 段，沿经线分离顶点，根据局部周长、拖动方向和距离计算裂口，并用弹簧阻尼近似回缩。脱散带使用与裂口两边相连的曲面，纵丝和短横丝由着色器按布料坐标绘制，跨越开口的横丝束和断端使用独立几何。毛孔由贴合腿部的程序纹理生成。织法、配色和厚度效果在网页端生成，Blender 保留基础角色和六区布样。
 
 再次拉伸时，网页以松手后留下的裂口为基准，对抓取点周围的布面进行局部求解。裂口两侧分开运动，拉力可绕过裂口端部或通过未断的横丝传递。卷边、横丝和断端共用布边的实时位置。贴肤阴影随接触点移动，布边抬起后逐渐消失。松手时从当前形状过渡到离线回弹采样，回弹结束后恢复原有破口。折叠处优先绘制最近一层布面，以免透明表面反复叠色。这套交互采用局部约束近似，不包含全布面自碰撞和逐根纱线仿真。
 
@@ -246,6 +275,7 @@ node tests/room.mjs
 npm ci
 npm run build
 npm test
+npm run test:motion
 node tests/loading.mjs
 node tests/room.mjs
 node tests/zoom.mjs
@@ -288,6 +318,7 @@ blender -b --factory-startup -t 8 --python-exit-code 1 --python tools/prepare_ja
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tools/bake.py
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tools/model.py
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tests/blender.py -- --preview
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/assemble_yulan.py
 npm run build
 npm test
 ```
@@ -315,6 +346,7 @@ blender -b --factory-startup -t 8 --python-exit-code 1 --python tools/prepare_kn
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tools/fit_knit.py
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tests/wardrobe_blender.py
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tests/garment_fit.py
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/assemble_yulan.py
 npm run build
 node tools/thumbnails.mjs
 npm run build
@@ -336,6 +368,7 @@ node tests/knit.mjs
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tools/prepare_dress.py
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tools/fit_dress.py
 blender -b --factory-startup -t 8 --python-exit-code 1 --python tests/dress_blender.py
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/assemble_yulan.py
 npm run build
 node tools/thumbnails.mjs
 npm run build

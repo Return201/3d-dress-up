@@ -1,0 +1,85 @@
+/* The same drawer serves styling, fabric editing and motion. */
+#motionJump{
+  color:var(--jade);background:var(--mint);border:1px solid #ccdbd1;
+  height:33px;gap:6px;padding:0 12px;font-size:12px;border-radius:18px;font-weight:550
+}
+#motionJump svg{height:17px;width:17px}
+#motionJump[aria-pressed=true]{color:var(--muted);background:#fffdfa;border-color:var(--line)}
+#motionJump.running[aria-pressed=false]::after{content:"";width:6px;height:6px;border-radius:50%;background:#368870}
+#motion{
+  min-height:0;max-width:610px;width:100%;margin-inline:auto;
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  padding:var(--gap) var(--pad) max(var(--pad),env(safe-area-inset-bottom))
+}
+#gestures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin:3px 1px}
+#gestures button{position:relative;flex-direction:column;gap:0;overflow:hidden;
+  background:#fffdfa;box-shadow:0 0 0 1px var(--line);border-radius:12px}
+#gestures img{width:100%;height:clamp(78px,min(13vh,9vw),142px);object-fit:cover;object-position:50% 28%;background:#dedbd7}
+#gestures span{display:block;width:100%;font-size:var(--size);line-height:31px}
+#gestures i{display:none;position:absolute;right:6px;top:6px;border-radius:50%;width:19px;height:19px;background:#fffefa;color:var(--jade);box-shadow:0 1px 5px #152d2830}
+#gestures i svg{width:12px;height:12px;stroke-width:2.4}
+#gestures [aria-pressed=true]{background:var(--mint);box-shadow:0 0 0 2px var(--jade);color:var(--jade);font-weight:650}
+#gestures [aria-pressed=true] i{display:grid;place-items:center}
+#motion .transport{margin-top:var(--gap);padding-top:var(--gap);border-top:1px solid var(--line)}
+#motion .heading{display:flex;align-items:center;justify-content:space-between}
+#clipTime{font-variant-numeric:tabular-nums}
+#motion .settings,#motion .positionBar,.loopOption,#speeds{display:flex;align-items:center}
+#motion .positionBar{gap:12px;margin:7px 0 10px}
+#playClip{width:36px;height:36px;flex:none;border-radius:50%;background:var(--jade);color:white}
+#playClip svg{width:15px;height:15px}
+#scrub{min-width:0;flex:1;height:29px;--progress:0%;--track:linear-gradient(90deg,var(--jade) var(--progress),#d7ddd6 var(--progress));touch-action:pan-y}
+#scrub::-webkit-slider-runnable-track{height:5px;background:var(--track);border-radius:4px}
+#scrub::-moz-range-track{height:5px;background:var(--track);border-radius:4px}
+#scrub::-webkit-slider-thumb{appearance:none;margin-top:-6px;width:17px;height:17px;background:#fffefb;border:2px solid var(--jade);border-radius:50%;box-shadow:0 1px 4px #101f1750}
+#scrub::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:#fffefb;border:2px solid var(--jade)}
+#scrub:disabled{opacity:.5}
+#holdClip{border:1px solid #cbd5cc;border-radius:8px;color:var(--jade);background:#fffefa;padding:0 12px;height:33px}
+#motion .settings{justify-content:space-between;gap:11px}
+.loopOption{cursor:pointer;gap:7px;min-height:33px;white-space:nowrap}
+.loopOption input{appearance:auto;width:16px;height:16px;accent-color:var(--jade)}
+#speeds{border-radius:9px;background:var(--rail);padding:3px;gap:2px}
+#speeds button{height:26px;width:45px;border-radius:7px;color:#4d6256;font-variant-numeric:tabular-nums}
+#speeds button[aria-pressed=true]{font-weight:650;background:#fff;box-shadow:0 1px 4px #29392420;color:var(--jade)}
+#motion #outfitFromMotion{background:var(--jade);color:white}
+@media(hover:hover){
+  #gestures button[aria-pressed=false]:hover{box-shadow:0 0 0 1.5px #759c8d}
+  #playClip:hover,#motion #outfitFromMotion:hover{background:#326254}
+  #motionJump:hover{border-color:#759c8d}
+}
+@media(max-width:1180px) and (orientation:portrait),(max-width:830px),(orientation:landscape) and (max-height:520px){
+  #motionJump{height:30px;padding:0 11px}
+  #motion{padding-block:8px max(10px,env(safe-area-inset-bottom))}
+  #gestures{gap:8px}
+  #gestures img{height:clamp(52px,calc(27dvh - 172px),106px);object-position:50% 45%}
+  #gestures span{line-height:23px}
+  #gestures i{right:4px;top:4px;width:16px;height:16px}
+  #motion .transport{margin-top:10px;padding-top:8px}
+  #motion .positionBar{margin:3px 0 5px}
+  #motion .wardrobeActions{padding-top:7px;margin-top:6px}
+  #motion .settings{min-height:34px}
+  #controls:has(#motion:not([hidden])){max-height:54%}
+}
+@media(orientation:landscape) and (max-height:520px){
+  #controls:has(#motion:not([hidden])){max-height:calc(100% - 16px)}
+  #motionJump{height:26px;font-size:11px}
+  #gestures img{height:60px}
+  #motion .settings{flex-wrap:wrap;gap:3px}
+  #speeds button{width:37px}
+}
+/* On shorter screens, the stand card and back button already provide
+   the footer actions. Keep all six thumbnails and the transport in view. */
+@media(orientation:portrait) and (max-height:790px),(max-height:450px){
+  #motion .wardrobeActions{display:none}
+  #motion .transport{margin-top:6px;padding-top:5px}
+  #motion .positionBar{margin:2px 0}
+  #motion .settings{min-height:30px}
+  #motion{padding-block:5px max(6px,env(safe-area-inset-bottom))}
+}
+@media(max-width:365px){
+  #motionJump{font-size:11px;gap:3px;padding-inline:7px}
+  #motionJump svg{width:15px}
+  #speeds button{width:38px}
+}
+@media(max-width:365px) and (max-height:680px){
+  #gestures img{height:48px}
+}

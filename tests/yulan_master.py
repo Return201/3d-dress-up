@@ -93,11 +93,11 @@ for top, skirt, shoe, silk in product(range(2), range(2), range(5), (True, False
             leg = scene.objects[f'SM_Leg_{side}']
             hand = scene.objects[f'SM_Hand_{side}']
             for key in ('show_viewport', 'show_render'):
-                assert [getattr(m, key) for m in leg.modifiers] == [
-                    not mode and bool(skirt), mode == 1, mode == 2, shoe >= 2]
+                assert [getattr(m, key) for m in leg.modifiers if m.type=='MASK'] == [
+                    not mode and not skirt, not mode and bool(skirt), mode == 1, mode == 2, shoe >= 2]
                 sock = scene.objects[f'SM_Stocking_{side}']
                 assert sock.data.shape_keys.key_blocks['平放脚踝'].value == (shoe in (2, 4))
-                assert getattr(sock.modifiers[-1], key) == (shoe in (2, 4))
+                assert getattr(next(m for m in sock.modifiers if m.type=='MASK'), key) == (shoe in (2, 4))
                 assert getattr(hand.modifiers[0], key) == (not mode and bool(top))
         combinations.add(frozenset(visible))
 assert len(combinations) == 48

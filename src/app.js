@@ -6,6 +6,7 @@ import {openingCount} from './bridges.js';
 import {liftFrame,releaseStart,releaseDuration,fallFrames} from './drape.js';
 import {closetUI} from './closet-ui.js';
 import {buildStudio} from './room.js';
+import {motionPlayer} from './motion.js';
 import spec from '../assets/model.json';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const v=(...a)=>new T.Vector3(...a), ease=x=>x*x*(3-2*x);
@@ -74,7 +75,11 @@ async function main(){
  function draw(){
     if(paint)return;
     paint=true;
-    requestAnimationFrame(()=>{paint=false;studio.render(camera)});
+    requestAnimationFrame(now=>{
+      paint=false;
+      motion.step(now);
+      studio.render(camera);
+    });
  }
  function project(point){
    const a=point.clone().project(camera);
@@ -124,8 +129,11 @@ async function main(){
    Object.assign(camera,{left:-fw/2,right:fw/2,top:fh/2,bottom:-fh/2});
    // In phone landscape, centre full length inside the uncovered part
    // of the stage. Screen-space dragging remains relative to this origin.
-   const offset=framing==='normal'&&openWidth-W*.5<H*.13
-     ? (W-openWidth)*.5/unit*clamp((1.55-zoom)/.55,0,1) : 0;
+   const room=openWidth-W*.5;
+   const posing=!$('#motion').hidden||motion.read().key!=='stand';
+   const shift=room<H*.13?(W-openWidth)*.5:posing?Math.max(0,.357*fitUnit+12-room):0;
+   const offset=framing==='normal'&&openWidth<W
+     ? shift/unit*clamp((1.55-zoom)/.55,0,1) : 0;
    const target=centre.clone().addScaledVector(R,panX+offset).addScaledVector(Up,panY-.008);
    camera.position.copy(target).addScaledVector(Eye,2.2);
    camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld();
@@ -217,9 +225,10 @@ async function main(){
  function inspectClothes(showSole=false){
    framing='normal';
    stopFraming();
-   const [level,scale]=({top:[1.184,2.36],bottom:[.864,2.53],dress:[.968,1.62],shoes:showSole?[.097,4.32]:[.108,4.37],outfit:[1.049,1.68]})[section];
+   const slot=$('#motion').hidden?section:'outfit';
+   const [level,scale]=({top:[1.184,2.36],bottom:[.864,2.53],dress:[.968,1.62],shoes:showSole?[.097,4.32]:[.108,4.37],outfit:[1.049,1.68]})[slot];
    detailView=null;inCloseup=true;panY=level-centre.y+.008;
-   const footwear=section==='shoes';
+   const footwear=slot==='shoes';
    if(footwear){yaw=showSole?2.35:-.58;pitch=showSole?.10:.27}
    else if(pitch>.2){pitch=.045}
    const panel=$('#controls').getBoundingClientRect();
@@ -613,10 +622,13 @@ async function main(){
     reveal();stopDemo();finishMotion();asset.clear();undo.length=0;$('#undo').disabled=true;leaveDetail();
     initial=true;gauge();markers();draw();notice('丝袜已复原');
  };
+ const motion=motionPlayer(asset.rig,draw);
  function setPage(page){
     stopFraming();spin(false);stopDemo();finishMotion();notice('');
     inCloseup=false;
-    dressing=page==='wardrobe';
+    const moving=page==='motion';
+    dressing=page!=='hosiery';
+    motion.setEditing(!dressing);
     $('#portrait').hidden=$('#studio').hidden=!dressing;
     $('#viewtools').classList.toggle('studioTools',dressing);
     $('#fit span').textContent=dressing?'全身':'重置视角';
@@ -626,11 +638,17 @@ async function main(){
       $('#skinOnly').checked=true;
       compareSkin(true);
     }
-    buttons('slot',dressing?section:'');
+    buttons('slot',page==='wardrobe'?section:'');
     $('[data-page=hosiery]').setAttribute('aria-pressed',String(!dressing));
-    $('#panelTitle').textContent=dressing?'服装搭配':'材质搭配';
+    $('#panelTitle').textContent=moving?'人物动作':dressing?'服装搭配':'材质搭配';
+    $('#motion').hidden=!moving;
+    $('#motionJump').hidden=!dressing;
+    $('#motionJump').setAttribute('aria-pressed',String(moving));
+    $('#motionJump span').textContent=moving?'返回换装':'人物动作';
+    $('#motionJump use').setAttribute('href',moving?'#i-hanger':'#i-motion');
+    if(moving)motion.update();
     $('#materialJump').hidden=dressing;
-    $('#wardrobe').hidden=!dressing;$('#hosiery').hidden=dressing;
+    $('#wardrobe').hidden=page!=='wardrobe';$('#hosiery').hidden=dressing;
     $('#pin').hidden=$('#demo').hidden=dressing;
     $('#spin').hidden=!dressing;
     $('#'+page).scrollTop=0;
@@ -639,9 +657,15 @@ async function main(){
     resize();
  }
  $('[data-page=hosiery]').onclick=()=>setPage('hosiery');
+ $('#motionJump').onclick=()=>{
+   if(!$('#motion').hidden)return setPage('wardrobe');
+   setPage('motion');
+   if(framing!=='studio'&&motion.read().key==='stand')frameDress();
+ };
+ $('#outfitFromMotion').onclick=()=>setPage('wardrobe');
  const updateCloset=closetUI(asset.closet,view,value=>{
    section=value;
-   if(!dressing)setPage('wardrobe');
+   if(!dressing||!$('#motion').hidden)setPage('wardrobe');
    $('#wardrobe').scrollTop=0;
    if(section==='dress'||(framing==='portrait'&&['bottom','shoes'].includes(section)))frameDress();
    else if(inCloseup)inspectClothes();
@@ -672,9 +696,9 @@ async function main(){
  studio.render(camera);
  await revealStudio();
  if(location.hash==='#qa'){
-   window.qa={asset,studio,project,displayPos,rayTest,view,
+   window.qa={asset,studio,motion,project,displayPos,rayTest,view,
      frame:(angle=0,scale=1,height=.85,tilt=.035)=>{framing='normal';yaw=angle;zoom=scale;panY=height-centre.y+.008;panX=0;pitch=tilt;view()},
-     read:()=>({framing,wideZoom,openWidth,yaw,pitch,W,H,zoom,mode,kind,dressing,section,outfit:asset.closet.state,denier:material.d,dyeIndex,comparing,weave:material.weave,elasticity:material.elasticity,shine:material.shine,range:dragRange(),edges:legs.map(l=>({...l.trim.counters})),cuts:cuts.map(c=>({...c})),state:state?.type,grip:state?.grip?.s,reb:!!rebound,draws:renderer.info.render.calls,tri:renderer.info.render.triangles})};
+     read:()=>({motion:motion.read(),framing,wideZoom,openWidth,yaw,pitch,W,H,zoom,mode,kind,dressing,section,outfit:asset.closet.state,denier:material.d,dyeIndex,comparing,weave:material.weave,elasticity:material.elasticity,shine:material.shine,range:dragRange(),edges:legs.map(l=>({...l.trim.counters})),cuts:cuts.map(c=>({...c})),state:state?.type,grip:state?.grip?.s,reb:!!rebound,draws:renderer.info.render.calls,tri:renderer.info.render.triangles})};
  }
 }
 main().catch(fatal);

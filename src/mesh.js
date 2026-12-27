@@ -13,6 +13,7 @@ import knit from '../assets/knit.glb';
 import dress from '../assets/dress.glb';
 import footwear from '../assets/footwear.glb';
 import {wardrobe} from './wardrobe.js';
+import {bindCharacter,bindFabric} from './rig.js';
 
 const {columns:U,rows:H0,length:L,zones}=spec;
 const sub=3,H=H0*sub;
@@ -64,10 +65,12 @@ export async function createAsset(scene){
     await prepareMaps(doc.scene);
     return doc;
   }));
+  const rig=await bindCharacter(scene,[file.scene,second.scene,third.scene]);
   const legs=spec.legs.map((specimen,id)=>makeLeg(scene,file,specimen,id));
   scene.add(file.scene);
   const figure=file.scene;
-  const closet=wardrobe(figure,second.scene,third.scene,legs,shoes.scene);
+  const closet=wardrobe(figure,second.scene,third.scene,legs,shoes.scene,rig);
+  legs.forEach((leg,i)=>bindFabric(leg.layer,rig.legs[i]));
   const cuts=[];
   const active=side=>legs[side||0];
   function update(){cuts.splice(0,cuts.length,...legs.flatMap(l=>l.cuts))}
@@ -76,7 +79,7 @@ export async function createAsset(scene){
     update();
   }
   return {
-    figure,legs,cuts,closet,
+    figure,legs,cuts,closet,rig,
     focus:(u,s,side=1)=>active(side).focus(u,s),
     pose:(grip,frame,dir,amp,rebuild)=>legs.forEach((l,i)=>l.pose(grip?.side===i?grip:null,frame,dir,amp,rebuild)),
     refresh:()=>{for(const l of legs)l.refresh();update()},

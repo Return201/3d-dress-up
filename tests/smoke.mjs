@@ -33,15 +33,35 @@ try{
  console.log('Load',await read());
  assert.equal((await read()).W,1280);assert.equal(await p.locator('.logo,header,h1').count(),0);
  await click('#panelToggle');assert(await p.locator('#controls').isHidden());await click('#panelToggle');assert(await p.locator('#controls').isVisible());
- // The standalone file should draw every triangle of the base export
- // exactly once, except the two source stockings replaced by the denser grid.
+ // Count visible base triangles independently from the exported GLB.
+ // The green skirt covers the upper thighs, and the source stockings
+ // are replaced by the denser interactive grid.
  const binary=await readFile('assets/form.glb');
  const gltf=JSON.parse(binary.subarray(20,20+binary.readUInt32LE(12)));
  const base=gltf.nodes.filter(n=>n.mesh!==undefined&&!n.name.startsWith('SM_Stocking_'));
  assert.equal(base.length,25);
  const tris=base.flatMap(n=>gltf.meshes[n.mesh].primitives)
    .reduce((sum,p)=>sum+gltf.accessors[p.indices].count/3,0);
- assert.equal((await read()).tri,tris+columns*rows*4*3);
+ function attribute(id,size){
+   const a=gltf.accessors[id],view=gltf.bufferViews[a.bufferView];
+   const Type={5123:Uint16Array,5125:Uint32Array,5126:Float32Array}[a.componentType];
+   assert(!view.byteStride||view.byteStride===size*Type.BYTES_PER_ELEMENT);
+   const offset=binary.byteOffset+28+binary.readUInt32LE(12)+(view.byteOffset||0)+(a.byteOffset||0);
+   return new Type(binary.buffer,offset,a.count*size);
+ }
+ const legs=base.filter(n=>n.name.startsWith('SM_Leg_'));
+ assert.equal(legs.length,2);
+ let hidden=0;
+ for(const n of legs){
+   const [part]=gltf.meshes[n.mesh].primitives;
+   const vertices=attribute(part.attributes.POSITION,3),indices=attribute(part.indices,1);
+   for(let j=0;j<indices.length;j+=3){
+     const lowest=Math.min(vertices[3*indices[j]+1],vertices[3*indices[j+1]+1],vertices[3*indices[j+2]+1]);
+     if(lowest>=.793)hidden++;
+   }
+ }
+ assert(hidden>0);
+ assert.equal((await read()).tri,tris-hidden+columns*rows*4*3);
  const m=await p.locator('#callout .marker').boundingBox();
  await start({x:m.x+m.width*.5,y:m.y+m.height*.5},28);
  assert.equal((await read()).state,'pull');await release();

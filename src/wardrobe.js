@@ -140,7 +140,7 @@ function fitFootwear(model,legs,buckets){
     leg.mat.uniforms.elevated.value=+(cut===2);
   });
 }
-export function wardrobe(figure,second,third,legs,footwear){
+export function wardrobe(figure,second,third,legs,footwear,rig){
   const selection=createOutfits();
   const buckets=Object.fromEntries(slots.map(s=>[s,names[s].map(()=>[])]));
   const switchFeet=fitFootwear(footwear,legs,buckets.shoes);
@@ -173,7 +173,13 @@ export function wardrobe(figure,second,third,legs,footwear){
   });
   const hands=[0,1].map(i=>figure.getObjectByName('SM_Hand_'+i));
   for(const hand of hands)finishWrist(hand.material);
-  const linings=legs.map(({body})=>covered(body.geometry,[.758,.728,.605],true));
+  for(const id of ['08','11']){
+    const arm=third.getObjectByName('SM_Dress_'+id).material;
+    arm.roughness=.505;
+    arm.specularIntensity=.76;
+    finishWrist(arm);
+  }
+  const linings=legs.map(({body})=>covered(body.geometry,[.793,.758,.728,.605],true));
   const wrists=hands.map(hand=>covered(hand.geometry,[.932]));
   const alignNeck=fitNeck(figure.getObjectByName('SM_Face'));
   const blendNeck=joinCollar(figure.getObjectByName('SM_Face'),second.getObjectByName('SM_Sweater_20'),third.getObjectByName('SM_Dress_13'));
@@ -208,6 +214,7 @@ export function wardrobe(figure,second,third,legs,footwear){
   buckets.dress=hems.map(hem=>[...dressParts,hem]);
   let mounted=new Set(hands);
   function render(active){
+    rig.setOutfit(active);
     const next=new Set();
     for(const [key,[shape,tone,finish]] of Object.entries(active)){
       for(const {obj,style} of buckets[key][shape]){
@@ -230,7 +237,7 @@ export function wardrobe(figure,second,third,legs,footwear){
     for(const mask of wrists)mask(dress?0:top[0]);
     const shoe=active.shoes[0];
     switchFeet(shoe);
-    for(const mask of linings)mask(dress?2+dress[0]:bottom[0],shoe>=2);
+    for(const mask of linings)mask(dress?3+dress[0]:1+bottom[0],shoe>=2);
     const hem=dress?[8,24][dress[0]]:bottom[0]?14:7;
     for(const leg of legs)leg.mat.uniforms.range.value.x=hem;
     figure.updateMatrixWorld(true);
@@ -274,6 +281,7 @@ function finishWrist(mat){
       vec3 swatch=mix(vec3(.657,.354,.255),vec3(.70,.418,.28),cuff);
       float dirty=max(1.-smoothstep(.20,.37,diffuseColor.r),smoothstep(1.51,2.08,diffuseColor.g/max(.01,diffuseColor.b)));
       diffuseColor.rgb=mix(diffuseColor.rgb,swatch,max(fingertip,cuff)*max(.91,dirty));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.663,.411,.301),smoothstep(.914,.981,garmentPos.y));
     `);
   };
 }
@@ -315,6 +323,8 @@ function joinCollar(face,...collars){
         ${upper?`float inside=1.-smoothstep(1.472,1.494,garmentPos.y);
         diffuseColor.rgb=mix(diffuseColor.rgb,skinBase,inside*(1.-blendCollar)*(.25+.75*(1.-smoothstep(.25,.46,diffuseColor.r))));`:'diffuseColor.rgb=mix(diffuseColor.rgb,skinBase,.85*(1.-smoothstep(.21,.38,diffuseColor.r)));'}
         diffuseColor.rgb=mix(diffuseColor.rgb,skinBase,atJoin*blendCollar);
+        ${upper?'':`float armTone=(1.-knitCollar)*(1.-smoothstep(1.34,1.395,garmentPos.y));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.663,.411,.301),armTone);`}
       `).replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
         vec3 neckN=mat3(viewMatrix)*normalize(vec3(garmentPos.x-.0057,.0018,garmentPos.z+.0032));
@@ -323,6 +333,8 @@ function joinCollar(face,...collars){
         // Micro-contrast in object space. Attenuate it below pixel size,
         // without softening the original eyes, brows or lip texture.
         float mask=smoothstep(.22,.53,diffuseColor.r)*smoothstep(.12,.25,diffuseColor.g);
+        // Fade portrait lighting down the upper arm before its wrist mesh.
+        ${upper?'':'mask*=mix(smoothstep(1.19,1.29,garmentPos.y),1.,knitCollar);'}
         float pixel=length(fwidth(garmentPos));
         float grain=portraitNoise(garmentPos*986.)*(1.-smoothstep(.0013,.004,pixel));
         float fine=portraitNoise(garmentPos*1846.)*(1.-smoothstep(.00071,.0018,pixel));

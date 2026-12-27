@@ -4,6 +4,7 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/as
 """
 import base64
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -221,6 +222,7 @@ for ob in append_parts('Weave.blend', lambda name: name.startswith('SM_'), 27):
     elif n.startswith('SM_Leg_'):
         place(ob, legs)
         shade_ankle(ob)
+        under_cloth(ob, .793, 'mode == 0 and skirt == 0')
         under_cloth(ob, .758, 'mode == 0 and skirt == 1')
         under_cloth(ob, .728, 'mode == 1')
         under_cloth(ob, .605, 'mode == 2')
@@ -581,7 +583,9 @@ instructions.write("""选择 CTRL_玉兰换装 → 物体属性 → 自定义属
 03  足长 24 厘米。「04 鞋履」可选黑色红底高跟鞋（CN 240 / IT 38，跟高 6 厘米）、光脚或只穿丝袜。穿鞋时使用「05 丝袜」开关。
 04  F12 渲染当前造型。场景属性中可选择全身、肖像或棚景相机。
 05  服装集合已标记资产，缩略图来自网页。请在本文件用控制器试穿。
-06  人物是固定姿态的分件模型。眼睛和相机图标请保持默认，显隐由驱动器管理。
+06  空格播放五段站姿动作。时间轴有分段标记，第 1 帧为原始站姿。
+07  回到第 1 帧，选中 ARM_Yulan，在动作编辑器中选择单段 AN_Yulan 动作或「玉兰 · 动作预览」。
+08  服装显隐由驱动器管理。五段动作保留双脚着地，适用于当前分件模型。
 """)
 instructions.cursor_set(0)
 instructions.use_fake_user = True
@@ -604,13 +608,7 @@ for area in bpy.context.screen.areas:
     elif area.type == 'PROPERTIES':
         area.spaces.active.context = 'OBJECT'
     elif area.type == 'DOPESHEET_EDITOR':
-        area.type = 'TEXT_EDITOR'
-        space = area.spaces.active
-        space.text = instructions
-        space.show_line_numbers = False
-        space.show_syntax_highlight = False
-        space.show_region_header = False
-        space.show_word_wrap = True
+        area.ui_type = 'TIMELINE'
 
 scene.frame_set(1)
 bpy.context.view_layer.update()
@@ -621,6 +619,9 @@ for library in list(bpy.data.libraries):
     bpy.data.libraries.remove(library)
 assert not bpy.data.libraries
 assert len(ctrl.children) == 67
+sys.path.insert(0, str(ROOT / 'tools'))
+import yulan_motion
+yulan_motion.build()
 assert all(im.packed_file for im in bpy.data.images if im.source == 'FILE')
 bpy.context.preferences.filepaths.file_preview_type = 'NONE'
 bpy.context.preferences.filepaths.save_version = 0
