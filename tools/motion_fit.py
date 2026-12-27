@@ -296,6 +296,25 @@ def match_rims(*parts):
         me.update()
 
 
+def knit_cap(obj):
+    """Continue the scan beyond the rolled neckline.
+
+    The old flat cap ended 84 mm below the shoulder. In a lifted pose the
+    edge became visible beside the fold. Extend the existing rows, keeping
+    their UVs, rib direction and the sewn cuff completely unchanged.
+    """
+    for v in obj.data.vertices:
+        x,z,h=v.co*1000
+        if h<=1198:
+            continue
+        t=min(1.,(h-1198)/62)
+        f=t*t
+        v.co.z += .062*f
+        v.co.x += (.137-v.co.x)*(.40*f*f)
+        v.co.y += (.012-v.co.y)*(.49*f*f)
+    obj.data.update()
+
+
 def strap(obj):
     # The free span from the shoulder to the bodice is already tangent.
     # Take up only the slack on the back, preserving the sewn ends.

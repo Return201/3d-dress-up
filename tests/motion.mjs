@@ -53,7 +53,8 @@ try{
   // This checks the interpolation itself, independently of display refresh.
   const continuity=await p.evaluate(()=>{
     const {rig}=qa.asset;
-    const watched=['L_hand','L_forearm','head','pelvis'].map(id=>rig.skeleton.getBoneByName(id));
+    const watched=['L_hand','L_forearm','L_thumb','L_index','L_arc_5','knit_arc_5',
+      'dress_arc_5','L_turnover','head','pelvis'].map(id=>rig.skeleton.getBoneByName(id));
     let jump=0,kink=0,drift=0;
     for(const [clip,n] of [['breath',144],['turn',192],['hip',132],['glance',156],['shift',180]]){
       let start,prev,velocity;
@@ -76,6 +77,40 @@ try{
   });
   assert(continuity.jump<.04&&continuity.kink<.003&&continuity.drift<1e-6,JSON.stringify(continuity));
   console.log('PASS five continuous gestures, subframe interpolation and closed loops',continuity);
+  // Drive the public action buttons on a fixed clock. Interrupt the lift,
+  // interrupt the return twice and change gestures during a looping release.
+  const acceleration=await p.evaluate(()=>{
+    const {motion,asset}=qa;
+    const hand=asset.rig.skeleton.getBoneByName('L_hand');
+    let now=performance.now(),peak=0;
+    const choose=id=>document.querySelector('[data-pose="'+id+'"]').click();
+    const tick=()=>motion.step(now+=1000/120);
+    performance.now=()=>now;
+    try{
+      for(const [at,again] of [[82,0],[254,40],[254,109],[410,0]]){
+        choose('hip');
+        if(at>300)document.querySelector('#repeatClip').click();
+        let last,velocity;
+        for(let i=0;i<at+210;i++){
+          if(i===at)choose('turn');
+          if(again&&i===at+again)choose('glance');
+          tick();
+          const point=hand.matrixWorld.elements.slice(12,15);
+          if(last){
+            const next=point.map((v,j)=>v-last[j]);
+            if(velocity)peak=Math.max(peak,Math.hypot(...next.map((v,j)=>v-velocity[j])));
+            velocity=next;
+          }
+          last=point;
+        }
+        choose('stand');
+        for(let i=0;i<120;i++)tick();
+      }
+    }finally{delete performance.now}
+    return peak;
+  });
+  assert(acceleration<.00085,`wrist displacement change per 120 Hz step: ${acceleration}`);
+  console.log('PASS interrupted lifts, repeated switches and release',acceleration);
   assert.equal((await motion()).key,'stand');
   await click('#motionJump');
   await wait(()=>qa.read().zoom===1);

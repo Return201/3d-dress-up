@@ -3,7 +3,7 @@
 Called by assemble_yulan.py. The web build reuses the bind pivots, sampled local
 rotations and weights from this file, including the split vertices at GLB seams.
 """
-from math import cos, sin, radians, tau, sqrt
+from math import cos, sin, radians, tau, sqrt, acos, atan2
 from pathlib import Path
 import json
 import struct
@@ -13,6 +13,9 @@ import bpy
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 
+import motion_elbow as elbow_curve
+import motion_hands as fingers
+import motion_phrasing as phrase
 import motion_fit as fit
 import motion_lace as lace
 
@@ -37,8 +40,8 @@ bone('head', 'neck', (5, 1506, -1), (5, 1660, 0))
 bone('skirt', 'pelvis', (0, 960, 4), (0, 724, 4))
 for side, sign in [('L', 1), ('R', -1)]:
     collar, arm, elbow, wrist = [side+'_'+n for n in ('collar', 'arm', 'forearm', 'hand')]
-    a = (144*sign, 1353, -8)
-    e = (159*sign, 1118, -19)
+    a = (146*sign, 1344, -10)
+    e = (166*sign, 1094, -13)
     w = (222*sign, 902, 34 if sign == 1 else 46)
     bone(collar, 'chest', (23*sign, 1378, -3), a)
     bone(arm, collar, a, e)
@@ -54,6 +57,11 @@ for side, sign in [('L', 1), ('R', -1)]:
     bone(foot, shin, ankle, ball)
     bone(side+'_toe', foot, ball, (110*sign, 18, 180))
 
+# The ribbed turnover drapes across the upper sleeve, separately from
+# the torso. A small support lifts its underside without pulling the neck.
+bone('L_turnover','L_collar',(180,1243,-14),(199,1252,-14))
+elbow_curve.build(bone,P)
+fingers.build(bone)
 BONES = list(P)
 FPS = 30
 INTERVAL = 1
@@ -81,9 +89,9 @@ def rotation(rx=0, ry=0, rz=0):
 # Wrist centre in pelvis space (mm), outward angle, finger inclination,
 # palm roll and lean. Each contact follows the cut of the actual waist.
 FITS = {
-    'L': (130.3, 1126.3, 38.2, 25.8, 34.4, 4.8, 0.),
-    'knit': (164.8, 1132.6, 13.3, 24., 33.5, 1.83, 3.74),
-    'dress': (143.7, 1127.2, 38.8, 29.6, 41.1, 1.37, 5.86)
+    'L': (149.75,1087.29,29.79,26.25,17.01,2.55,5.34),
+    'knit': (161.26,1108.52,9.09,20.36,18.33,3.39,6.33),
+    'dress': (146.2,1091.12,24.35,25.44,25.15,-.6,4.27)
 }
 LINKS = ('arm', 'forearm', 'hand', 'bend')
 GUIDES = {variant+'_'+part:'L_'+part for variant in ('knit','dress') for part in LINKS}
@@ -97,36 +105,51 @@ def palm_frame(phi, slope, roll, lean):
     return axes.to_quaternion() @ rotation(rz=-lean)
 
 
-def place_arm(r, d, target, lift, curl, settle, clearance):
-    """Solve two links in collar space. The waist stays attached to the
-    pelvis while the ribcage and shoulder move independently above it."""
-    spine, chest, clavicle = r['spine'], r['chest'], r['L_collar']
+def place_arm(r,d,target,lift,curl,settle,clearance):
+    """Swing the wrist along an arc, then solve the elbow at that instant.
+
+    Interpolating joint rotations independently made the elbow lead too far
+    and left the wrist hanging at mid-stroke. Use reach direction, flexion
+    and the bend plane of the actual relaxed arm as the three controls.
+    """
+    spine,chest,clavicle = r['spine'],r['chest'],r['L_collar']
     shoulder = P['L_arm']
     upper = P['L_forearm']-shoulder
     lower = P['L_hand']-P['L_forearm']
-    wrist = Vector(target[:3])*.001 + Vector((.024, .009, .053))*clearance
+    wrist = Vector(target[:3])*.001 + Vector((.010,.005,.009))*clearance
     goal = P['spine'] + spine.inverted() @ (wrist-P['spine'])
     goal = P['chest'] + chest.inverted() @ (goal-P['chest']-d['chest'])
     goal = P['L_collar'] + clavicle.inverted() @ (goal-P['L_collar'])
-    axis = goal-shoulder
-    distance = axis.length
-    axis.normalize()
-    pole = Vector((.79, -.17, -.70))
-    out = (pole-pole.dot(axis)*axis).normalized()
-    reach = (upper.length_squared-lower.length_squared+distance**2)/(2*distance)
-    elbow = shoulder + axis*reach + out*sqrt(max(0, upper.length_squared-reach**2))
-    u = upper.rotation_difference(elbow-shoulder)
-    f = lower.rotation_difference(goal-elbow)
+    end = goal-shoulder
+    au = r['L_arm']
+    af = au @ r['L_forearm']
+    u0,v0 = au @ upper,af @ lower
+    start = (u0+v0).normalized()
+    # Lead out over the side pleats, then approach the waist from in front.
+    arc = 4*lift*(1-lift)
+    direction = (start.lerp(end.normalized(),lift)+Vector((.119,.003,.265))*arc).normalized()
+    alpha = u0.angle(v0)
+    a,b = upper.length,lower.length
+    beta = acos(max(-1.,min(1.,(end.length_squared-a*a-b*b)/(2*a*b))))
+    flex = alpha+(beta-alpha)*curl
+    radius = sqrt(a*a+b*b+2*a*b*cos(flex))
+    reach = (a*a-b*b+radius*radius)/(2*radius)
+    project = lambda v:(v-v.dot(direction)*direction).normalized()
+    rest = start.rotation_difference(direction) @ (u0-start.dot(u0)*start).normalized()
+    pole = project(Vector((.79,-.12,-.89)))
+    theta = atan2(direction.dot(rest.cross(pole)),rest.dot(pole))
+    travel = 1-(1-lift)**2.25
+    radial = Quaternion(direction,theta*travel) @ rest
+    joint = direction*reach+radial*sqrt(max(0.,a*a-reach*reach))
+    u = u0.rotation_difference(joint) @ au
+    f = v0.rotation_difference(direction*radius-joint) @ af
     palm = (spine @ chest @ clavicle).inverted() @ palm_frame(*target[3:])
-    # Distribute pronation along the forearm, keeping wrist flexion small.
-    twist = f.inverted() @ palm
+    hand = (af @ r['L_hand']).slerp(palm,settle)
+    twist = f.inverted() @ hand
     axis = lower.normalized()
-    # Project the twist onto the anatomical forearm axis, including its
-    # outward slope in the capture, to avoid a wrist rolling over backwards.
-    spin = Quaternion((twist.w, *(axis*axis.dot(Vector((twist.x,twist.y,twist.z)))))).normalized()
-    f = f @ Quaternion().slerp(spin,.79)
-    return (r['L_arm'].slerp(u,lift), r['L_forearm'].slerp(u.inverted() @ f,curl),
-            r['L_hand'].slerp(f.inverted() @ palm,settle))
+    spin = Quaternion((twist.w,*(axis*axis.dot(Vector((twist.x,twist.y,twist.z)))))).normalized()
+    f = f @ Quaternion().slerp(spin,.87*settle)
+    return u,u.inverted() @ f,f.inverted() @ hand
 
 
 def pose(which, t):
@@ -146,48 +169,63 @@ def pose(which, t):
     ribs = breath_at(.26)
     trailing = breath_at(.62)
     hip = lift = curl = settle = glance = torso = hips = shift = turn = lead = follow = 0.
-    drag = 0.
-    if which == 'turn':
-        def look(lag):
-            # A continuous sweep through centre, without a stop on each side.
-            return (window(.04+lag,1.63+lag,1.64+lag,4.54+lag)
-                    -window(1.88+lag,4.69+lag,4.7+lag,6.11+lag))
-        lead, turn, follow = look(0.), look(.105), look(.246)
+    drag = clearance = bounce = linger = 0.
+    if which=='breath':
+        # The sternum rises before the clavicles. The weight settles quietly
+        # into one hip on the exhale.
+        air = phrase.curve(t,(0,0),(.62,.32),(1.63,1.),(2.17,.94),(3.24,.37),(4.8,0))
+        ribs = phrase.curve(t,(0,0),(.82,.38),(1.78,1.),(2.18,.97),(3.48,.31),(4.8,0))
+        bounce = phrase.curve(t,(0,0),(1.18,.52),(2.43,-.48),(3.68,-.72),(4.8,0))
+    elif which == 'turn':
+        lead,turn,follow = (phrase.look(t-lag) for lag in (0.,.103,.266))
+        bounce = phrase.curve(t,(0,0),(.74,-.7),(1.76,.41),(2.23,.19),(3.34,-1.),
+                              (4.66,.33),(5.18,.21),(5.94,-.25),(6.4,0))
     elif which == 'hip':
-        hip = window(0,1.58,2.65,4.4)
-        lift = window(.045,1.74,2.68,4.37)
-        curl = window(.16,1.76,2.65,4.24)
-        settle = window(.28,1.795,2.60,4.13)
+        t = phrase.raise_arm(t)
+        hip = phrase.curve(t,(0,0),(.22,-.025),(.81,.56),(1.43,1.036),(1.82,1.),
+                           (2.27,.957),(2.69,.995),(3.57,.34),(4.16,-.021),(4.4,0))
+        bounce = phrase.curve(t,(0,0),(.36,-.36),(1.06,1.),(1.84,-.25),
+                              (2.62,.37),(3.36,-.54),(4.04,.14),(4.4,0))
+        lift = window(.01,1.66,2.74,4.39)
+        curl = window(.14,1.62,2.74,4.30)
+        settle = window(.20,1.75,2.63,4.26)
+        clearance = window(1.08,1.37,1.4,1.715)+window(2.63,2.87,2.96,3.36)
         drag = window(.21,1.82,2.84,4.4)-hip
     elif which == 'glance':
-        hips = window(0,1.89,2.84,4.97)
-        torso = window(.11,1.94,2.97,5.2)
-        glance = window(.435,2.02,3.18,5.17)
+        hips = phrase.curve(t,(0,0),(.23,-.032),(1.17,.86),(1.68,1.02),
+                             (2.41,.96),(2.91,1.),(4.35,.077),(4.93,0))
+        torso = phrase.curve(t,(0,0),(.35,-.021),(1.22,.79),(1.81,1.02),
+                              (2.34,.974),(2.97,1.),(4.21,.18),(4.84,-.014),(5.2,0))
+        glance = phrase.curve(t,(0,0),(.43,.02),(.88,.21),(1.64,.945),
+                               (1.91,1.012),(2.63,.957),(3.11,.986),(4.26,.15),(4.92,0))
         drag = window(.34,2.15,3.14,5.2)-hips
+        bounce = phrase.curve(t,(0,0),(.83,-1.),(1.83,.3),(2.85,.04),(3.93,-.7),(5.2,0))
     elif which == 'shift':
         # Lead from the hips. Keep the centre pass moving and round out the
         # weight-bearing portion rather than translating the whole silhouette.
-        shift = sin(phase+.136*sin(2*phase))
-        drag = -.36*sin(phase)**2*cos(phase)
+        shift = phrase.transfer(t)
+        drag = phrase.transfer((t-.26)%duration)-shift-phrase.transfer(duration-.26)
+        linger = phrase.transfer((t-.42)%duration)-shift-phrase.transfer(duration-.42)
+        bounce = sin(phase)**2*(1.4*cos(phase)-.21)
     # Small settling arcs keep the gaze, the free wrist and the load-bearing
     # side of the body from reaching each accent at exactly the same time.
     accent = sin(phase)*(1-cos(phase))
     settle_head = (lead-follow)+.46*(torso-glance)+.42*drag
-    sway = shift-.48*hip+.28*hips+.062*accent*(which=='breath')+.067*follow
+    sway = shift-.48*hip+.28*hips+.073*accent*(which=='breath')+.103*follow
     twist = 8.5*hips-2.6*hip+2.*shift+.9*drag
     r = {name: Quaternion() for name in BONES}
     d = {name: Vector() for name in BONES}
-    d['pelvis'] = Vector((.044*sway, -.0045*sway*sway+.001*air, .006*sway+.002*air))
+    d['pelvis'] = Vector((.044*sway, -.0052*sway*sway+.001*air+.0016*bounce, .006*sway+.002*air+.004*linger))
     r['pelvis'] = rotation(-.52*air, twist, 4.6*sway)
     r['skirt'] = rotation(.35*air, -.46*twist+2.4*drag, -4.25*sway+2.8*drag)
     r['spine'] = rotation(-.64*air+.85*torso, 11.8*torso-2.7*hip+2.2*follow, -3.15*sway+.8*drag)
     r['chest'] = rotation(-1.48*ribs-.72*torso, 16.4*torso-3.0*hip+4.3*follow+1.2*drag,
-                          1.0*sway-1.55*glance+.55*air-1.05*drag)
+                          .65*sway-1.55*glance+.55*air-.95*drag+.58*bounce)
     d['chest'] = Vector((.0013*ribs,.0051*ribs,.0035*air))
     r['neck'] = rotation(.97*ribs+1.5*glance+.85*turn*turn,10*turn-14*glance+2.8*hip,1.35*turn-.65*sway+.7*settle_head)
-    r['head'] = rotation(1.08*trailing+1.1*lead*lead+3.6*glance-2.1*hip+1.48*shift**2,
-                         25.8*lead-36*glance+10*hip-5.6*shift+.98*trailing+2.1*settle_head+.6*accent,
-                         2.35*turn+4.1*glance-3.2*hip-.84*trailing-1.7*shift)
+    r['head'] = rotation(1.08*trailing+1.1*lead*lead+3.6*glance-2.1*hip+1.48*shift**2-2.15*bounce,
+                         25.8*lead-36*glance+10*hip-5.6*shift+.98*trailing+2.1*settle_head+.6*accent-3.9*linger+1.65*bounce,
+                         2.35*turn+4.1*glance-3.2*hip-.84*trailing-1.7*shift-1.52*linger)
     for side,s in [('L',1),('R',-1)]:
         thigh = side+'_thigh'
         origin = P['pelvis']+d['pelvis']+r['pelvis'] @ (P[thigh]-P['pelvis'])
@@ -195,20 +233,23 @@ def pose(which, t):
         r[thigh] = r['pelvis'].inverted() @ (END[thigh]-P[thigh]).rotation_difference(aim)
         collar, arm, fore, hand, mid = [side+'_'+n for n in ('collar','arm','forearm','hand','bend')]
         load = max(0.,s*sway)
-        r[collar] = rotation(-.7*trailing,-s*(1.9*ribs+.7*drag),s*(1.72*trailing+(3.1 if s>0 else -.7)*hip)-.85*shift)
-        r[arm] = rotation(1.35*trailing-4.4*s*torso+2.0*s*drag-1.8*s*follow,
+        r[collar] = rotation(-.7*trailing,-s*(1.9*ribs+.7*drag),s*(1.72*trailing+(3.1 if s>0 else -.7)*hip)-.85*shift+s*.61*bounce)
+        r[arm] = rotation(1.35*trailing-4.4*s*torso+2.0*s*drag-1.8*s*follow+1.24*s*bounce,
                           -s*1.3*ribs,s*(.65*air+2.85*torso+2.1*load**2)+1.15*sway)
         r[fore] = rotation(-2.72*trailing-4.1*torso-2.7*load**2-1.5*hip,
-                           s*(1.4*ribs+3.4*follow),s*(.91*air+2.8*torso)+1.6*drag)
+                           s*(1.4*ribs+3.4*follow),s*(.91*air+2.8*torso)+1.6*drag+.81*s*linger)
         r[hand] = rotation(-1.9*drag+1.7*s*follow+s*1.4*settle_head,
-                           s*2.1*trailing+.95*accent, -1.6*sway-1.3*drag)
+                           s*2.1*trailing+.95*accent, -1.6*sway-1.3*drag+.9*bounce)
         r[mid] = Quaternion().slerp(r[fore],.5)
     arms = {}
     for key,fit_pose in FITS.items():
-        raised,folded,palm = place_arm(r,d,fit_pose,lift,curl,settle,sin(tau*.5*curl))
+        raised,folded,palm = place_arm(r,d,fit_pose,lift,curl,settle,clearance)
         for k,q in zip(LINKS,(raised,folded,palm,Quaternion().slerp(folded,.5))):
             arms[key+'_'+k]=q
     r.update(arms)
+    d['L_turnover'] = Vector((.030,.060,-.043))*lift
+    elbow_curve.sweep(P,r,d)
+    fingers.gesture(r,rotation,settle,4*settle*(1-settle),.92*trailing+1.08*drag+.35*bounce)
     return r,d
 
 
@@ -246,16 +287,16 @@ def weights(name, xyz, vertex_ids=None):
         if name.startswith(('Hand_','Detail_14','Detail_16','Rib_','Dress_08','Dress_11')):
             arm[:] = 1
             if name.startswith('Dress_'):
-                arm = 1-smooth(1.288,1.412,y)*.78
+                arm = 1+(smooth(.1,.165,ax)-1)*smooth(1.155,1.277,y)
         elif name.startswith(('Sleeve_', 'Bodice', 'Jacket')):
             # Adjacent sleeve and jacket panels share the armhole boundary.
-            arm = smooth(.097,.156,ax)*(1-smooth(1.236,1.42,y))
+            arm = (.21+.56*smooth(.100,.174,ax))*(1-smooth(1.243,1.397,y))
             if name.startswith('Sleeve_'):
-                arm += (1-arm)*(1-smooth(1.17,1.233,y))
+                arm += (1-arm)*(1-smooth(1.153,1.233,y))
             else:
-                arm *= smooth(1.156,1.229,y)
+                arm *= smooth(1.19,1.233,y)*smooth(.074,.105,ax)
         elif name.startswith(('Sweater_04','Sweater_05')):
-            arm = 1-.18*smooth(1.192,1.266,y)
+            arm = 1-.76*smooth(1.226,1.336,y)
         elif name=='Dress_13':
             crown = smooth(.1,.165,ax)*(1-.85*smooth(1.258,1.412,y))
             # An upper arm and the side of the torso overlap in height.
@@ -265,21 +306,34 @@ def weights(name, xyz, vertex_ids=None):
             attr.data.foreach_get('value',tube)
             if vertex_ids is not None:
                 tube = tube[vertex_ids]
-            arm = tube+(crown-tube)*smooth(1.215,1.269,y)
+            fade = smooth(np.where(tube>.5,1.155,1.234),1.277,y)
+            arm = tube+(crown-tube)*fade
         elif name=='Sweater_01':
-            arm = smooth(.118,.206,ax)*(1-smooth(1.225,1.37,y))*.81
+            arm = smooth(.114,.230,ax)*smooth(1.177,1.214,y)*(1-smooth(1.212,1.401,y))*.49
         if np.any(arm):
             wrist = 1-smooth(.877,.928,y)
             # Preserve a rounded olecranon instead of flattening the
             # forearm and upper arm into one another at large bends.
-            hinge = .6*(1-smooth(.0,.06,abs(y-1.118)))
-            above = (1-hinge)*smooth(1.086,1.15,y)
+            hinge = .6*(1-smooth(.0,.06,abs(y-1.094)))
+            above = (1-hinge)*smooth(1.062,1.126,y)
             below = (1-hinge)-above
-            sides('arm',arm*above)
-            sides('bend',arm*(1-above-below))
-            sides('forearm',arm*(below-wrist))
-            sides('hand',arm*wrist)
+            profile = elbow_curve.MESHES.get(name)
+            if profile:
+                for key,portion in elbow_curve.deform(profile,y):
+                    put(key,arm*portion*(1-wrist))
+            else:
+                sides('arm',arm*above)
+                sides('bend',arm*(1-above-below))
+                sides('forearm',arm*(below-wrist))
+            grip = arm*wrist
+            if name in ('Hand_0','Hand_1','Dress_08','Dress_11'):
+                grip = fingers.paint(name,xyz,grip,smooth,put)
+            sides('hand',grip)
         remaining = 1-arm
+        if name=='Sweater_01':
+            fold = smooth(.118,.207,x)*smooth(1.188,1.227,y)*(1-smooth(1.245,1.359,y))
+            put('L_turnover',remaining*fold)
+            remaining *= 1-fold
         collar = smooth(.058,.158,ax)*smooth(1.241,1.371,y)
         head = smooth(1.47,1.512,y) if name=='Face' else 0.
         if name=='Face':
@@ -333,7 +387,7 @@ def bind(scene, ctrl):
         if PARENT[j]:
             b.parent = skeleton.edit_bones[PARENT[j]]
     # Hidden local guides only change the raised arm. The actual weights
-    # and the 25 deform bones remain shared, including both regular hands.
+    # are shared by all outfits, including the two underlying hand scans.
     for name,source in GUIDES.items():
         b = skeleton.edit_bones.new(name)
         b.head = BASIS @ P[source]
@@ -343,6 +397,9 @@ def bind(scene, ctrl):
         key = name.split('_')[0]
         b.parent = skeleton.edit_bones[parent if parent=='L_collar' else key+parent[1:]]
     bpy.ops.object.mode_set(mode='OBJECT')
+    skeleton.bones['L_turnover'].hide = True
+    for key in elbow_curve.SECTIONS:
+        skeleton.bones[key].hide = True
     for name,source in GUIDES.items():
         skeleton.bones[name].hide = True
         link = obj.pose.bones[source].constraints.new('COPY_ROTATION')
@@ -358,6 +415,8 @@ def bind(scene, ctrl):
             var.targets[0].data_path = '["'+field+'"]'
         driver.expression = 'mode != 0' if name.startswith('dress') else 'mode == 0 and top == 1'
     for part in sorted(ctrl.children, key=lambda ob: ob.name):
+        if part.name=='SM_Sweater_04':
+            fit.knit_cap(part)
         if part.name in fit.HANDS:
             source = scene.objects[fit.HANDS[part.name]]
             part.data = source.data.copy()
@@ -420,7 +479,7 @@ def write_skins(doc):
             offset = 28+length+view.get('byteOffset',0)+a.get('byteOffset',0)
             xyz = np.frombuffer(raw,dtype='<f4',count=a['count']*3,offset=offset).reshape(-1,3)
             vertex_ids=None
-            if name in fit.HANDS or name.startswith(('SM_Dress_13','SM_Dress_Strap_')) or name in lace.REPAIR:
+            if name in fit.HANDS or name=='SM_Sweater_04' or name.startswith(('SM_Dress_13','SM_Dress_Strap_')) or name in lace.REPAIR:
                 xyz,vertex_ids=fit.web_surface(bpy.data.objects[name],doc,buf)
             ids,f = weights(name[3:],xyz,vertex_ids)
             doc['meshes'][name] = [len(buf),len(xyz)]

@@ -104,7 +104,9 @@ export async function bindCharacter(scene,models){
   const skull=index('head'),hips=['R_thigh','L_thigh'].map(index);
   const legs=hips.map(()=>new T.Matrix4());
   const restLocal=list.map(b=>b.position.clone());
-  const old=list.map(()=>({p:vec(),q:quat()}));
+  const snapshot=()=>list.map(()=>({p:vec(),q:quat()}));
+  const old=snapshot();
+  let history=snapshot(),previousFrame=snapshot();
   const tracks={};
   for(const [key,clip] of Object.entries(clips)){
     const data={};
@@ -121,7 +123,11 @@ export async function bindCharacter(scene,models){
     const next=outfit.dress?2:outfit.top[0];
     if(next===fit)return;
     fit=next;
-    if(!atRest)apply(current,elapsed,blend,outgoing);
+    if(!atRest){
+      apply(current,elapsed,blend,outgoing);
+      // A fit change is instantaneous and must never be extrapolated as motion.
+      remember();
+    }
   }
   const offsets=new Float64Array(4),delta=vec(),prior={position:vec(),quaternion:quat()};
   function sample(pose,track,k,frame){
@@ -132,11 +138,18 @@ export async function bindCharacter(scene,models){
     if(data?.q)quaternion.fromArray(interpolate(offsets,data.q,frame)).normalize();
     else quaternion.identity();
   }
-  function capture(){
+  function save(dest){
     list.forEach((bone,i)=>{
-      old[i].p.copy(bone.position);
-      old[i].q.copy(bone.quaternion);
+      dest[i].p.copy(bone.position);
+      dest[i].q.copy(bone.quaternion);
     });
+  }
+  // Keep two samples of an interrupted blend. Their difference gives its
+  // local linear and angular velocities, including the moving elbow handles.
+  function remember(){save(history)}
+  function capture(){
+    [history,previousFrame]=[previousFrame,history];
+    save(old);
   }
   function apply(name,time,amount=1,exit=null){
     current=name;elapsed=time;blend=amount;outgoing=exit;
@@ -150,9 +163,13 @@ export async function bindCharacter(scene,models){
           sample(prior,previous,k,exit.time*stride);
           prior.position.lerp(old[k].p,1-exit.weight);
           prior.quaternion.slerp(old[k].q,1-exit.weight);
+        }else if(exit?.coast){
+          prior.position.lerpVectors(old[k].p,previousFrame[k].p,-exit.coast);
+          prior.quaternion.slerpQuaternions(old[k].q,previousFrame[k].q,-exit.coast);
         }
-        bone.position.lerp(previous?prior.position:old[k].p,1-amount);
-        bone.quaternion.slerp(previous?prior.quaternion:old[k].q,1-amount);
+        const moving=previous||exit?.coast;
+        bone.position.lerp(moving?prior.position:old[k].p,1-amount);
+        bone.quaternion.slerp(moving?prior.quaternion:old[k].q,1-amount);
       }
     });
     bones.root.updateMatrixWorld(true);
@@ -163,7 +180,7 @@ export async function bindCharacter(scene,models){
     }
     hips.forEach((j,i)=>legs[i].multiplyMatrices(list[j].matrixWorld,skeleton.boneInverses[j]));
   }
-  return {apply,capture,legs,skeleton,setOutfit};
+  return {apply,capture,remember,legs,skeleton,setOutfit};
 }
 
 // The interaction mesh has changing topology. Apply the same thigh binding

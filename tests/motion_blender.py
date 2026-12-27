@@ -17,7 +17,11 @@ rig, = [o for o in scene.objects if o.type == 'ARMATURE']
 data = loads((root/'assets'/'motion.json').read_text(encoding='utf8'))
 bones = data['bones']
 assert rig.name == 'ARM_Yulan'
-assert len(bones) == sum(b.use_deform for b in rig.data.bones) == 25
+sections = {f'{cut}_arc_{k}' for cut in ('L','knit','dress') for k in range(11)}
+digits = {f'{side}_{k}' for side in ('L','R') for k in ('thumb','index','middle','ring','little')}
+assert len(bones) == sum(b.use_deform for b in rig.data.bones) == 25+len(sections)+len(digits)+1
+assert sections | digits | {'L_turnover'} <= {j for j,parent,p in bones}
+assert all(rig.data.bones[b].hide for b in sections)
 guides = {b.name for b in rig.data.bones if not b.use_deform}
 assert guides == {f'{k}_{part}' for k in ('dress','knit') for part in ('arm','forearm','hand','bend')}
 assert all(rig.data.bones[k].hide for k in guides)
@@ -117,6 +121,22 @@ def rim(name):
             for v in scene.objects['SM_'+name].data.vertices if abs(v.co.z-1.188)<.000001}
 
 
+def check_elbow(name):
+    # Select in rest space so the same patch is checked throughout the bend.
+    source = scene.objects['SM_'+name].data
+    mesh = geometry(name)
+    mesh.calc_loop_triangles()
+    height = [v.co.z for v in source.vertices]
+    faces = [tri.vertices[:] for tri in mesh.loop_triangles
+             if max(height[j] for j in tri.vertices) > .955
+             and min(height[j] for j in tri.vertices) < 1.275]
+    assert faces, name
+    tree = BVHTree.FromPolygons([v.co for v in mesh.vertices], faces, all_triangles=True)
+    for a,b in tree.overlap(tree):
+        if a < b and set(faces[a]).isdisjoint(faces[b]):
+            raise AssertionError((name,scene.frame_current,'elbow self-intersection',a,b))
+
+
 # Test the actual driven arm, including both clothing changes while held
 # and the otherwise occluded pleats when the hands return to the sides.
 hip = data['clips']['hip']
@@ -130,8 +150,10 @@ for mode,top,skirt,fit in [(0,0,0,'L'),(0,1,1,'knit'),(1,0,0,'dress'),(2,0,0,'dr
     waist = ['Dress_05','Dress_03'] if mode else ['Sweater_01'] if top else ['Jacket','Bodice','Detail_24']
     panels = (['Dress_'+i for i in ('00','09','10','14','17')] if mode
               else ['Pleat_Waist','Pleat_Panels'] if skirt else ['Belt','Skirt'])
-    for i in (0,9,18,26,34,43,49,54,66,79,88,101,115,125,132):
+    for i in (0,9,18,26,34,43,49,54,66,75,79,88,101,115,125,132):
         sample(hip,i,start+i,fit)
+        if i in (26,34,54,101):
+            check_elbow('Dress_11' if mode else 'Sweater_04' if top else 'Sleeve_0')
         if mode:
             joined = rim('Dress_13')
             assert len(joined)>180 and joined==rim('Dress_11')|rim('Dress_08'), (i,'arm seam')
@@ -141,6 +163,11 @@ for mode,top,skirt,fit in [(0,0,0,'L'),(0,1,1,'knit'),(1,0,0,'dress'),(2,0,0,'dr
             for name,mesh in pieces.items():
                 assert not moving.overlap(mesh), (i,mode,top,arm,name,'penetration')
         if i==54:
+            arm = rig.pose.bones['L_forearm']
+            shoulder = rig.pose.bones['L_arm']
+            assert .15 < shoulder.head.z-arm.head.z < .235, (fit, 'elbow lift',arm.head)
+            assert arm.head.x-shoulder.head.x > .095
+            assert all(rig.pose.bones[k].rotation_quaternion.angle>.001 for k in digits if k.startswith('L_'))
             hand = geometry(hands[0])
             # Only the original hand, not the lofted forearm, may establish contact.
             fingers = [v.co.copy() for v in hand.vertices if 1.003<v.co.z<1.108]
